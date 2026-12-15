@@ -101,12 +101,15 @@ function options(
 }
 function cover(parent: HTMLElement, index: number) {
   const tile = el(parent, "span", "arh-cover c" + index);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const svg = tile.ownerDocument.createElementNS(
+    "http://www.w3.org/2000/svg",
+    "svg",
+  );
   svg.setAttribute("viewBox", "0 0 76 96");
   svg.setAttribute("fill", "none");
   svg.setAttribute("aria-hidden", "true");
   for (let i = 0; i < 17; i++) {
-    const line = document.createElementNS(svg.namespaceURI, "path");
+    const line = svg.ownerDocument.createElementNS(svg.namespaceURI, "path");
     line.setAttribute(
       "d",
       [

@@ -85,12 +85,19 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 export function btn(
   parent: HTMLElement,
   text: string,
-  click: () => void,
+  click: () => void | Promise<void>,
   cls = "",
 ) {
   const b = el(parent, "button", cls, text);
   b.type = "button";
-  b.onclick = click;
+  b.onclick = () => {
+    const result = click();
+    if (result)
+      return result.catch((e: unknown) => {
+        b.title = fail(e);
+        b.textContent = fail(e);
+      });
+  };
   return b;
 }
 const roles: Record<Role, string> = {

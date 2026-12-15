@@ -1,7 +1,7 @@
 {
   "id": "ai-reading",
-  "name": "AI 精读",
-  "version": "0.5.0",
+  "name": "AI Reading",
+  "version": "0.5.1",
   "minAppVersion": "1.11.4",
   "description": "Read and translate PDFs and Markdown, discuss passages with AI, and automatically save reading notes with source links. Chinese interface.",
   "author": "Xiaoyi",

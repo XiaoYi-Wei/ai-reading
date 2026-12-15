@@ -49,7 +49,7 @@ jobs:
           name: plugin
       - run: |
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "AI 精读 $VERSION" \
+            --title "AI Reading $VERSION" \
             --notes "桌面版。下载 ai-reading.zip，解压至库内的 .obsidian/plugins 目录。首次启用可离线试读或接入已有文献目录。使用 AI 前请查看 README 中的数据发送范围与费用说明。" \
             ai-reading/main.js ai-reading/manifest.json ai-reading/styles.css ai-reading.zip
         env:

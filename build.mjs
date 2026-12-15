@@ -18,6 +18,7 @@ for (const name of ["manifest.json", "styles.css", "main.js"]) {
   if (name !== "main.js") await copyFile(name, dir + "/" + name);
   files["ai-reading/" + name] = await readFile(dir + "/" + name);
 }
+await copyFile(dir + "/main.js", "main.js");
 await writeFile("dist/ai-reading.zip", zipSync(files));
 const demo = await build({
   entryPoints: ["demo/index.ts"],

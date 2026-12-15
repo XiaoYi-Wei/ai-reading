@@ -1,6 +1,23 @@
 import * as http from "node:http";
 import * as https from "node:https";
 
+type ResponseBody = {
+  error?: unknown;
+  choices?: {
+    finish_reason?: unknown;
+    delta?: { content?: unknown };
+    message?: { content?: unknown };
+  }[];
+};
+function parseResponse(input: string) {
+  const parsed: unknown = JSON.parse(input);
+  if (!parsed || typeof parsed !== "object")
+    throw Error("模型响应格式不正确。");
+  const response = parsed as ResponseBody;
+  if (response.error) throw Error("模型报告错误，请检查配置。");
+  return response.choices?.[0];
+}
+
 export type Config = {
   base: string;
   model: string;
@@ -67,20 +84,26 @@ export async function listModels(
     body += chunk;
     if (body.length > 8_000_000) throw Error("模型列表过大，请手动填写。");
   }
-  let data;
+  let data: {
+    data?: unknown;
+    models?: unknown;
+    output?: { models?: unknown };
+  } | null;
   try {
-    data = JSON.parse(body);
+    data = JSON.parse(body) as typeof data;
   } catch {
     throw Error("响应格式不正确，请检查接口地址。");
   }
-  const items = data.data || data.models || data.output?.models;
+  const items = data?.data || data?.models || data?.output?.models;
   const names = new Set<string>();
   if (Array.isArray(items))
-    for (const m of items) {
+    for (const m of items as (
+      string | { id?: unknown; name?: unknown; model?: unknown } | null
+    )[]) {
       const id = typeof m === "string" ? m : m?.id || m?.name || m?.model;
       if (
         typeof id === "string" &&
-        /^[^\s\x00-\x1f]{1,200}$/.test(id) &&
+        /^[^\s\p{Cc}]{1,200}$/u.test(id) &&
         !/^sk-|embedding|whisper|dall-e|realtime|tts-|moderation/i.test(id) &&
         (!key || !id.includes(key))
       )
@@ -145,9 +168,7 @@ export async function complete(
       return;
     }
     if (!payload) return;
-    const event = JSON.parse(payload);
-    if (event.error) throw Error("模型报告错误，请检查配置。");
-    const choice = event.choices?.[0];
+    const choice = parseResponse(payload);
     if (choice?.finish_reason && choice.finish_reason !== "stop")
       throw Error("输出被截断或过滤，未保存本段。");
     if (choice?.finish_reason === "stop") finished = true;
@@ -166,8 +187,9 @@ export async function complete(
     }
   }
   if (buffer.trim().startsWith("{")) {
-    const choice = JSON.parse(buffer).choices?.[0];
-    text = choice?.message?.content;
+    const choice = parseResponse(buffer);
+    const result = choice?.message?.content;
+    text = typeof result === "string" ? result : "";
     finished = !choice?.finish_reason || choice.finish_reason === "stop";
   } else parse(buffer);
   if (!finished || typeof text !== "string" || !text.trim())

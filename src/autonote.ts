@@ -38,7 +38,7 @@ function plain(s: string) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/([\\\[\]*_~#|=!$\x60])/g, "\\$1")
+    .replace(/([\\[\]*_~#|=!$\x60])/g, "\\$1")
     .replace(/\r?\n/g, "\n> ");
 }
 function detail(t: Turn, path: string) {

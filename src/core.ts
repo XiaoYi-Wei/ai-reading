@@ -184,7 +184,7 @@ export async function summarize(
 export function safeTitle(name: string) {
   const s = Array.from(
     name
-      .replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, " ")
+      .replace(/[<>:"/\\|?*#^[\]\p{Cc}]/gu, " ")
       .replace(/\s+/g, " ")
       .trim(),
   )

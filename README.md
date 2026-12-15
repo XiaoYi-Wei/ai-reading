@@ -1,4 +1,4 @@
-# AI 精读
+# AI Reading · AI 精读
 
 Read PDFs and Markdown beside a discussion panel. Keep a local reading journal with page links, even without an AI model. Desktop only, Chinese interface.
 
@@ -24,7 +24,7 @@ Obsidian 桌面插件，最低版本 1.11.4。每篇文献共享一份阅读记�
 
 ## 从文献库进入
 
-点击左侧书本图标或运行「AI 精读：打开文献库」，在主工作区打开独立的文献库首页。重复打开会回到同一标签页。
+点击左侧书本图标或运行「AI Reading：打开文献库」，在主工作区打开独立的文献库首页。重复打开会回到同一标签页。
 
 - 右上角「导入文献」选择一份 PDF，也可直接拖入。顶部「继续阅读」显示最近三条记录，点击卡片恢复对应的原文，点击「阅读历史」查看其他记录。
 - 支持搜索标题、年份、领域和 DOI，筛选来源、阅读历史及待整理内容。搜索框按 Enter 打开首条结果，点右侧笔记图标可单独查看笔记。
@@ -38,8 +38,8 @@ Obsidian 桌面插件，最低版本 1.11.4。每篇文献共享一份阅读记�
 ## 安装与设置
 
 1. 从 [GitHub Releases](https://github.com/XiaoYi-Wei/ai-reading/releases/latest) 下载 `ai-reading.zip`，解压到目标库的 `.obsidian/plugins/`。确认文件结构是 `.obsidian/plugins/ai-reading/main.js`、同级的 `styles.css` 和 `manifest.json`。也可单独下载这三个文件。升级请保留已有的 data.json。
-2. 重启 Obsidian，在「设置 → 第三方插件」启用「AI 精读」。点击左侧书本图标，或打开命令面板搜索「AI 精读」。
-3. 在侧栏点「设置」，或运行「AI 精读：配置模型」。进入「模型与 API」，选择服务商，输入 API Key，点击「获取模型」或手动填写模型 ID。「测试连接」只发送一句测试文字，可能产生费用。点击「保存并启用」后，密钥保存在 Obsidian 密钥存储中，后续留空即可沿用。「切到离线」保留配置，「清除配置」需再次点击确认，仅清除当前服务商配置并停用模型。
+2. 重启 Obsidian，在「设置 → 第三方插件」启用「AI Reading」。点击左侧书本图标，或打开命令面板搜索「AI Reading」。
+3. 在侧栏点「设置」，或运行「AI Reading：配置模型」。进入「模型与 API」，选择服务商，输入 API Key，点击「获取模型」或手动填写模型 ID。「测试连接」只发送一句测试文字，可能产生费用。点击「保存并启用」后，密钥保存在 Obsidian 密钥存储中，后续留空即可沿用。「切到离线」保留配置，「清除配置」需再次点击确认，仅清除当前服务商配置并停用模型。
 4. 支持 DeepSeek、OpenAI、通义千问、本地模型及其他兼容 Chat Completions 的接口。远程地址须为 HTTPS，本机 localhost 和 127.0.0.1 可用 HTTP。兼容服务需接受 stream=true。服务商若不提供模型列表，可直接输入模型 ID。
 5. 「模型分工」可为划线翻译、全文翻译、实时讨论、文献整理分别选择已保存的模型。划线翻译默认跟随全文翻译。侧栏下方的选择器会更改当前任务的默认模型。
 6. 「阅读与归档」可设目标语言和目录。升级保留已有路径。发送范围与本地存储说明见「数据与隐私」。离线交互样例只演示阅读流程，服务商设置请在插件中查看。

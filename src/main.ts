@@ -134,7 +134,7 @@ function catalog(app: App, settings: Options) {
         f.extension === "md" &&
         f.basename !== "论文" &&
         !["主页", "配套笔记"].includes(
-          app.metadataCache.getFileCache(f)?.frontmatter?.类型,
+          String(app.metadataCache.getFileCache(f)?.frontmatter?.类型 ?? ""),
         ),
     )
     .map((f) => entry(app, f))
@@ -209,7 +209,7 @@ class LibraryView extends ItemView {
     );
     this.registerEvent(
       this.app.metadataCache.on("resolved", () => {
-        if (this.home && this.leaf === w.activeLeaf) this.refresh();
+        if (this.home && this.contentEl.isShown()) this.refresh();
       }),
     );
     this.refresh();
@@ -411,8 +411,23 @@ class Settings extends PluginSettingTab {
     this.form?.dispose();
   }
 }
+type PdfApi = {
+  getDocument(opts: { data: Uint8Array; isEvalSupported: boolean }): {
+    onPassword?: () => void;
+    destroy(): Promise<void>;
+    promise: Promise<{
+      numPages: number;
+      getPage(n: number): Promise<{
+        getTextContent(): Promise<{
+          items: { str?: string; hasEOL?: boolean }[];
+        }>;
+        cleanup(): void;
+      }>;
+    }>;
+  };
+};
 async function extract(bytes: ArrayBuffer) {
-  const pdf = await loadPdfJs();
+  const pdf = (await loadPdfJs()) as PdfApi;
   const task = pdf.getDocument({
     data: new Uint8Array(bytes),
     isEvalSupported: false,
@@ -452,7 +467,7 @@ export default class Reader extends Plugin {
   writing = Promise.resolve();
   lastFile?: TFile;
   async onload() {
-    const loaded = await this.loadData();
+    const loaded = (await this.loadData()) as Partial<Store> | null;
     this.firstUse = !loaded;
     if (loaded)
       this.data = {
@@ -551,17 +566,18 @@ export default class Reader extends Plugin {
           );
       }),
     );
-    this.registerDomEvent(document, "mousedown", (e) => {
+    const doc = activeDocument;
+    this.registerDomEvent(doc, "mousedown", (e) => {
       this.view()?.panel?.cancelPending();
       if (!this.bubble?.contains(e.target as Node)) this.bubble?.remove();
     });
-    this.registerDomEvent(document, "keydown", (e) => {
+    this.registerDomEvent(doc, "keydown", (e) => {
       if (e.key === "Escape") {
         this.bubble?.remove();
         this.view()?.panel?.cancelPending();
       }
     });
-    this.registerDomEvent(document, "mouseup", (e) => {
+    this.registerDomEvent(doc, "mouseup", (e) => {
       const v = this.view(),
         panel = v?.panel,
         p = panel?.paper;
@@ -576,7 +592,7 @@ export default class Reader extends Plugin {
         return;
       const view = this.sourceView(p.path, e.target as Node);
       if (!view) return;
-      const selection = document.getSelection();
+      const selection = doc.getSelection();
       if (
         !selection?.rangeCount ||
         !selection.anchorNode ||
@@ -593,7 +609,10 @@ export default class Reader extends Plugin {
       }
       const range = selection.getRangeAt(0);
       const node = range.startContainer;
-      const parent = node instanceof Element ? node : node.parentElement;
+      const parent =
+        node.nodeType === Node.ELEMENT_NODE
+          ? (node as Element)
+          : node.parentElement;
       const page =
         Number(
           parent
@@ -609,10 +628,10 @@ export default class Reader extends Plugin {
             v.contentEl.isShown() &&
             view.containerEl.isShown() &&
             view.file?.path === p.path &&
-            document.getSelection()?.toString().trim() === text,
+            doc.getSelection()?.toString().trim() === text,
         );
       this.bubble = toolbar(
-        document.body,
+        doc.body,
         range.getBoundingClientRect(),
         (action) => {
           if (panel.paper !== p) return;
@@ -623,7 +642,7 @@ export default class Reader extends Plugin {
       );
     });
     this.registerDomEvent(
-      document,
+      doc,
       "scroll",
       (e) => {
         const p = this.view()?.panel.paper;
@@ -747,7 +766,7 @@ export default class Reader extends Plugin {
   }
   persist() {
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.flush(), 350);
+    this.timer = window.setTimeout(() => void this.flush(), 350);
   }
   flush() {
     this.writing = this.writing
