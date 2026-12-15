@@ -1,0 +1,531 @@
+import { setIcon } from "obsidian";
+import { el, btn } from "./panel.ts";
+import { readingSkill } from "./skill.generated.ts";
+
+export type LibraryItem = {
+  title: string;
+  path: string;
+  note?: string;
+  pdfs: string[];
+  online: boolean;
+  year: string;
+  topics: string[];
+  search: string;
+  edited: number;
+  recent?: {
+    path: string;
+    page?: number;
+    pages?: number;
+    updated: number;
+    pending: number;
+  };
+};
+export type LibraryActions = {
+  read: (item: LibraryItem, resume: boolean) => void;
+  note: (path: string) => void;
+  settings: () => void;
+  directories: () => void;
+  prepare: () => Promise<void>;
+  sample: () => Promise<void>;
+  pick: () => void;
+  drop: (file: File) => void;
+  refresh: () => void;
+};
+const kind = (e: LibraryItem) =>
+  e.pdfs.length ? "pdf" : e.online ? "link" : "note";
+const compare = (a: LibraryItem, b: LibraryItem) =>
+  a.title.localeCompare(b.title, "zh", { numeric: true });
+export function filterItems(
+  items: LibraryItem[],
+  query: string,
+  scope: string,
+  topic: string,
+  sort: string,
+) {
+  const words = query.toLowerCase().trim().split(/\s+/);
+  return items
+    .filter(
+      (e) =>
+        (!scope ||
+          scope === kind(e) ||
+          (scope === "recent" && e.recent) ||
+          (scope === "pending" && e.recent?.pending)) &&
+        (!topic || e.topics.includes(topic)) &&
+        words.every((w) => e.search.includes(w)),
+    )
+    .sort((a, b) => {
+      if (sort === "title") return compare(a, b);
+      if (sort === "year")
+        return Number(b.year || 0) - Number(a.year || 0) || compare(a, b);
+      if (sort === "read")
+        return (
+          (b.recent?.updated || 0) - (a.recent?.updated || 0) || compare(a, b)
+        );
+      return b.edited - a.edited || compare(a, b);
+    });
+}
+function icon(parent: HTMLElement, id: string) {
+  const i = el(parent, "span", "arh-icon");
+  setIcon(i, id);
+  i.setAttribute("aria-hidden", "true");
+  return i;
+}
+function action(
+  parent: HTMLElement,
+  id: string,
+  label: string,
+  fn: () => void,
+  cls = "",
+  only = false,
+) {
+  const b = btn(parent, "", fn, cls);
+  icon(b, id);
+  if (!only) el(b, "span", "", label);
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  return b;
+}
+function options(
+  parent: HTMLElement,
+  name: string,
+  list: [string, string][],
+  chosen: string,
+  change: (s: string) => void,
+) {
+  const select = el(parent, "select");
+  select.setAttribute("aria-label", name);
+  for (const [id, title] of list) el(select, "option", "", title).value = id;
+  select.value = chosen;
+  select.onchange = () => change(select.value);
+  return select;
+}
+function cover(parent: HTMLElement, index: number) {
+  const tile = el(parent, "span", "arh-cover c" + index);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 76 96");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 17; i++) {
+    const line = document.createElementNS(svg.namespaceURI, "path");
+    line.setAttribute(
+      "d",
+      [
+        "M -5 " +
+          (36 + 3 * i) +
+          " Q 16 " +
+          (99 - i * 2) +
+          " 43 " +
+          (47 + 2 * i) +
+          " T 90 " +
+          (13 + i * 4),
+        "M " +
+          (i * 5 - 20) +
+          " 100 Q " +
+          (12 + i * 3) +
+          " 44 " +
+          (90 - i * 2) +
+          " 8",
+        "M -5 " +
+          (18 + i * 4) +
+          " C 29 " +
+          (82 + i) +
+          " 42 " +
+          (-3 + i * 2) +
+          " 84 " +
+          (48 + i * 4),
+      ][index % 3],
+    );
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-width", ".85");
+    svg.append(line);
+  }
+  tile.append(svg);
+}
+export class Home {
+  items: LibraryItem[] = [];
+  query = "";
+  scope = "";
+  topic = "";
+  sort = "edited";
+  search: HTMLInputElement;
+  recent: HTMLElement;
+  list: HTMLElement;
+  bar: HTMLElement;
+  count: HTMLElement;
+  state: HTMLElement;
+  tabs: HTMLElement;
+  welcome: HTMLElement;
+  tools: HTMLElement;
+  private lastGuide = "";
+  constructor(
+    public root: HTMLElement,
+    public actions: LibraryActions,
+  ) {
+    root.replaceChildren();
+    root.classList.add("arh");
+    const wrap = el(root, "div", "arh-wrap");
+    const top = el(wrap, "div", "arh-top");
+    const mark = el(top, "div", "arh-mark");
+    icon(mark, "book-open");
+    el(top, "h1", "", "文献库");
+    this.count = el(top, "span", "arh-count");
+    action(top, "settings-2", "设置", actions.settings, "arh-gear", true);
+    action(top, "plus", "导入文献", actions.pick, "arh-primary");
+    this.state = el(wrap, "div", "arh-status");
+    this.state.setAttribute("role", "status");
+    this.welcome = el(wrap, "section", "arh-welcome");
+    this.recent = el(wrap, "div", "arh-recent");
+    const tools = (this.tools = el(wrap, "div", "arh-tools"));
+    const finder = el(tools, "div", "arh-search");
+    icon(finder, "search");
+    const search = (this.search = el(finder, "input"));
+    search.placeholder = "搜索标题、领域、年份或 DOI";
+    search.type = "search";
+    search.setAttribute("aria-label", "搜索文献");
+    search.oninput = () => {
+      this.query = search.value;
+      this.results();
+    };
+    search.onkeydown = (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this.list.querySelector<HTMLButtonElement>("button.arh-title")?.click();
+      }
+      if (e.key === "Escape") {
+        search.value = this.query = "";
+        this.results();
+      }
+    };
+    this.bar = el(tools, "div", "arh-filters");
+    this.tabs = el(wrap, "div", "arh-tabs");
+    this.list = el(wrap, "div", "arh-list");
+    const accepts = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    root.ondragover = (e) => {
+      if (!accepts(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      root.addClass("arh-drag");
+    };
+    root.ondragleave = (e) => {
+      if (!root.contains(e.relatedTarget as Node)) root.removeClass("arh-drag");
+    };
+    root.ondrop = (e) => {
+      root.removeClass("arh-drag");
+      if (!accepts(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const files = e.dataTransfer!.files;
+      if (files.length !== 1 || !files[0].name.toLowerCase().endsWith(".pdf")) {
+        this.state.textContent = "请一次拖入一份 PDF。";
+        return;
+      }
+      this.state.textContent = "";
+      actions.drop(files[0]);
+    };
+    root.onkeydown = (e) => {
+      if (
+        !this.tools.hidden &&
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "f"
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        search.focus();
+        search.select();
+      }
+    };
+  }
+  guide(
+    info: {
+      folder: string;
+      pdfs: string;
+      online: boolean;
+      missing: boolean;
+      error: string;
+    },
+    empty: boolean,
+  ) {
+    const key = JSON.stringify([info, empty]);
+    if (this.lastGuide === key) return;
+    this.lastGuide = key;
+    const box = this.welcome;
+    box.replaceChildren();
+    this.tools.hidden = this.tabs.hidden = this.list.hidden = empty;
+    box.hidden = !empty && !info.error;
+    if (box.hidden) return;
+    const intro = el(box, "div", "arh-intro");
+    icon(
+      intro,
+      info.error
+        ? "alert-circle"
+        : info.missing
+          ? "folder-plus"
+          : "folder-check",
+    );
+    el(
+      intro,
+      "span",
+      "",
+      info.error ? "目录需要调整" : info.missing ? "快速开始" : "目录已就绪",
+    );
+    el(box, "h2", "", info.error || "从第一篇文献开始");
+    el(
+      box,
+      "p",
+      "",
+      info.error
+        ? "请调整目录，原文件会保留。"
+        : "拖入 PDF，或点击右上角「导入文献」。每次阅读都会保存一条笔记，即使没有提问。",
+    );
+    const paths = el(box, "div", "arh-paths");
+    for (const [label, path] of [
+      ["PDF 原文", info.pdfs],
+      ["阅读笔记", info.folder],
+    ]) {
+      const row = el(paths, "div");
+      el(row, "span", "", label);
+      el(row, "strong", "", path);
+    }
+    const row = el(box, "div", "arh-start");
+    const run = (name: string, fn: () => Promise<void>, primary = false) => {
+      const button = btn(
+        row,
+        name,
+        async () => {
+          button.disabled = true;
+          this.state.textContent = "";
+          try {
+            await fn();
+          } catch (e) {
+            this.state.textContent = e instanceof Error ? e.message : String(e);
+          } finally {
+            button.disabled = false;
+          }
+        },
+        primary ? "arh-primary" : "arh-text",
+      );
+    };
+    if (info.missing && !info.error)
+      run("一键创建目录", this.actions.prepare, true);
+    if (!info.error && !info.missing)
+      action(row, "file-plus", "导入 PDF", this.actions.pick, "arh-primary");
+    btn(row, "使用已有目录", this.actions.directories, "arh-text");
+    if (!info.error) run("创建试读示例", this.actions.sample);
+    if (!info.error)
+      el(
+        box,
+        "small",
+        "",
+        info.missing
+          ? "导入或试读时也会自动建目录。试读会在笔记目录新增一篇 Markdown。"
+          : "试读会在笔记目录新增一篇 Markdown。",
+      );
+    const ai = el(box, "div", "arh-optional");
+    icon(ai, info.online ? "sparkles" : "shield-check");
+    el(
+      ai,
+      "span",
+      "",
+      info.online
+        ? "模型已启用，请按文献保密要求使用翻译与讨论。"
+        : "离线可阅读、摘录和保存。需要翻译或讨论时再连接模型。",
+    );
+    btn(
+      ai,
+      info.online ? "模型设置" : "配置模型",
+      this.actions.settings,
+      "arh-text",
+    );
+    const details = el(box, "details");
+    el(details, "summary", "", "内置 Skill · 文献库与阅读记录");
+    for (const text of [readingSkill.setup, readingSkill.record])
+      el(details, "p", "", text);
+  }
+  update(items: LibraryItem[]) {
+    const y = this.root.scrollTop;
+    this.items = items;
+    this.count.textContent = items.length + " 条";
+    const recent = items
+      .filter((e) => e.recent)
+      .sort((a, b) => b.recent!.updated - a.recent!.updated)
+      .slice(0, 3);
+    this.recent.replaceChildren();
+    if (recent.length) {
+      const row = el(this.recent, "div", "arh-section");
+      el(row, "h2", "", "继续阅读");
+      btn(
+        row,
+        "阅读历史 ›",
+        () => {
+          this.scope = "recent";
+          this.sort = "read";
+          this.topic = "";
+          this.search.value = this.query = "";
+          this.update(this.items);
+          this.search.focus();
+        },
+        "arh-text",
+      );
+      const cards = el(this.recent, "div", "arh-cards");
+      recent.forEach((item, i) => {
+        const r = item.recent!,
+          b = btn(cards, "", () => this.actions.read(item, true), "arh-card");
+        b.title = "继续阅读 · " + item.title;
+        cover(b, i);
+        const body = el(b, "span", "arh-card-body");
+        el(body, "strong", "", item.title);
+        const meta = el(body, "span", "arh-card-meta");
+        el(
+          meta,
+          "span",
+          "",
+          r.page
+            ? "第 " + r.page + " 页" + (r.pages ? " / " + r.pages + " 页" : "")
+            : "继续阅读",
+        );
+        if (r.pending) el(meta, "span", "arh-pending", r.pending + " 条待整理");
+        icon(meta, "arrow-up-right");
+      });
+    }
+    const topics = [...new Set(items.flatMap((i) => i.topics))].sort();
+    if (!topics.includes(this.topic)) this.topic = "";
+    this.bar.replaceChildren();
+    options(
+      this.bar,
+      "筛选领域",
+      [["", "全部领域"], ...topics.map((t) => [t, t] as [string, string])],
+      this.topic,
+      (v) => {
+        this.topic = v;
+        this.results();
+      },
+    );
+    options(
+      this.bar,
+      "排序",
+      [
+        ["edited", "最近更新"],
+        ["read", "最近阅读"],
+        ["title", "标题排序"],
+        ["year", "发表年份"],
+      ],
+      this.sort,
+      (v) => {
+        this.sort = v;
+        this.results();
+      },
+    );
+    action(
+      this.bar,
+      "refresh-cw",
+      "刷新文献库",
+      this.actions.refresh,
+      "arh-refresh",
+      true,
+    );
+    this.results();
+    this.root.scrollTop = y;
+  }
+  results() {
+    const items = filterItems(
+      this.items,
+      this.query,
+      this.scope,
+      this.topic,
+      this.sort,
+    );
+    this.tabs.replaceChildren();
+    this.list.replaceChildren();
+    for (const [scope, name] of [
+      ["", "全部"],
+      ["pdf", "本地 PDF"],
+      ["link", "在线链接"],
+      ["note", "仅笔记"],
+      ["recent", "读过的"],
+      ["pending", "待整理"],
+    ]) {
+      const b = btn(
+        this.tabs,
+        name,
+        () => {
+          this.scope = scope;
+          this.results();
+        },
+        this.scope === scope ? "is-current" : "",
+      );
+      b.setAttribute("aria-pressed", String(this.scope === scope));
+    }
+    el(this.tabs, "span", "arh-total", items.length + " 条");
+    if (!items.length) {
+      const box = el(this.list, "div", "arh-empty");
+      icon(box, this.items.length ? "search-x" : "library");
+      el(
+        box,
+        "strong",
+        "",
+        this.items.length ? "没有符合条件的文献" : "导入第一篇文献",
+      );
+      if (this.items.length)
+        btn(
+          box,
+          "清除筛选",
+          () => {
+            this.search.value = this.topic = this.scope = this.query = "";
+            this.update(this.items);
+          },
+          "arh-text",
+        );
+      else btn(box, "选择 PDF 或拖入此处", this.actions.pick, "arh-text");
+      return;
+    }
+    const header = el(this.list, "div", "arh-row arh-head");
+    for (const t of ["文献名称", "领域", "年份", "来源", ""])
+      el(header, "span", "", t);
+    for (const item of items) {
+      const row = el(this.list, "div", "arh-row");
+      const title = btn(
+        row,
+        "",
+        () => this.actions.read(item, false),
+        "arh-title",
+      );
+      title.title = item.title;
+      icon(
+        title,
+        item.pdfs.length ? "file-text" : item.online ? "globe" : "notebook-pen",
+      );
+      const text = el(title, "span", "arh-name");
+      el(text, "span", "", item.title);
+      if (item.recent?.pending)
+        el(text, "small", "arh-pending", item.recent.pending + " 条待整理");
+      const tags = el(row, "div", "arh-tags");
+      for (const t of item.topics)
+        el(tags, "span", t === "Robot" ? "robot" : t === "CV" ? "cv" : "", t);
+      if (!item.topics.length) tags.textContent = "—";
+      el(row, "span", "arh-year", item.year || "—");
+      el(
+        row,
+        "span",
+        "arh-type",
+        item.pdfs.length
+          ? item.pdfs.length === 1
+            ? "PDF"
+            : item.pdfs.length + " 份 PDF"
+          : item.online
+            ? "在线链接"
+            : "仅笔记",
+      );
+      if (item.note)
+        action(
+          row,
+          "notebook-text",
+          "查看笔记",
+          () => this.actions.note(item.note!),
+          "arh-open",
+          true,
+        );
+      else el(row, "span");
+    }
+  }
+}

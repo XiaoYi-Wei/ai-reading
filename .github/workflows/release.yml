@@ -1,0 +1,46 @@
+name: Release
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          test "$GITHUB_REF_NAME" = "$(node -p 'require("./manifest.json").version')"
+          npm ci
+          npm run build
+          npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: |
+            dist/ai-reading/main.js
+            dist/ai-reading/manifest.json
+            dist/ai-reading/styles.css
+            dist/ai-reading.zip
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "AI 精读 $GITHUB_REF_NAME" \
+            --notes "桌面版。下载 ai-reading.zip，解压至库内的 .obsidian/plugins 目录。首次启用可离线试读或接入已有文献目录。使用 AI 前请查看 README 中的数据发送范围与费用说明。" \
+            ai-reading/main.js ai-reading/manifest.json ai-reading/styles.css ai-reading.zip
+        env:
+          GH_TOKEN: ${{ github.token }}

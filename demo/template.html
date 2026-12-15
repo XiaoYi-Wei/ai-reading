@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI 精读 · 交互样例</title>
+<style>
+:root{--font-interface:"Segoe UI","Microsoft YaHei",sans-serif;--text-normal:#272630;--text-muted:#6d6c76;--text-on-accent:white;--interactive-accent:#6b50bd;--interactive-accent-rgb:107,80,189;--text-accent:#6950b5;--background-modifier-hover:#efedf6;--background-primary:#fff;--background-modifier-border:#e5e3eb}
+*{box-sizing:border-box}body{margin:0;font:14px var(--font-interface);color:var(--text-normal);background:#efeff3}button,select,textarea,input{font:inherit}button{cursor:pointer;border:none;background:none;color:inherit}
+header{display:flex;align-items:center;gap:18px;padding:0 22px;height:49px;background:#f5f4f7;border-bottom:1px solid #dedde4}
+header b{color:#594093;font-size:16px;letter-spacing:1px}header span{color:#77737f;font-size:13px}header small{margin-left:auto;color:#77737f}
+main{height:calc(100dvh - 49px);display:grid;grid-template-columns:minmax(0,1fr) clamp(345px,32vw,460px)}
+#reader{overflow:auto;scrollbar-width:thin;padding:24px 5%}
+article{max-width:770px;background:white;margin:auto;box-shadow:0 2px 10px #3634440d;padding:48px 9%;font:18px/1.55 Georgia,serif;color:#282631;user-select:text}
+article h1{font-size:2em;line-height:1.12;letter-spacing:-.025em;margin:25px 0 16px}
+article h2{margin-top:32px;font-size:1.18em}
+article small{display:block;color:#706d82;letter-spacing:1.7px;font:11px var(--font-interface);border-bottom:1px solid #d5d3d9;padding-bottom:12px}
+article p{margin:12px 0}article mark{background:#f9edb7;color:inherit;cursor:pointer}article svg{margin:13px auto 0;display:block;width:100%}figcaption{font:italic 15px Georgia;text-align:center;color:#555261}
+article ::selection{background:#e2dafb}
+aside{border-left:1px solid #dfdde4}
+dialog{border:1px solid #dad8e1;border-radius:15px;padding:22px;width:min(590px,94vw);box-shadow:0 12px 50px #26213333}
+dialog::backdrop{background:#26213357}
+dialog button{padding:8px 12px;border-radius:7px}dialog .mod-cta{background:#6950b5;color:white}
+dialog h3{margin-top:0}dialog pre{white-space:pre-wrap;max-height:52vh;overflow:auto;line-height:1.7}
+@media(max-width:720px){header span{display:none}main{grid-template-columns:100%;grid-template-rows:42% 58%}#reader{padding:10px}article{font-size:15px;padding:20px}.air .air-top,.air .air-file,.air .air-foot{padding:3px 10px}.air-file .air-row{display:none}.air .air-title{font-size:13px}.air .air-tabs button{padding:3px}.air .air-input{height:40px}}
+/*panel*/
+</style>
+<header><b>◈　AI 精读</b><span>学习　/　论文　/　示例文献</span><small>本地交互样例 · 模拟回答 · 不联网</small></header>
+<main><div id="reader"><article>
+<small>ROBOT LEARNING　 /　 SAMPLE PAPER　　　　　　　　　　　 01</small>
+<h1>Learning to Grasp<br>Across Changing Scenes</h1>
+<p><i>Reading Lab · Illustrative example</i></p>
+<h2>1　Introduction</h2>
+<p id="a">A robot that grasps objects reliably in the laboratory may fail in a new environment. We investigate whether visual diversity during training helps a policy generalize to unseen scenes.</p>
+<h2>2　Generalization to unseen scenes</h2>
+<p id="b"><mark>Varying the background during training improved grasp success in unseen scenes from 62% to 81%.</mark> The same set of objects was used in both training and evaluation.</p>
+<svg viewBox="0 0 480 126"><g fill="#575265" font-family="Segoe UI" font-size="14"><text x="4" y="39">Baseline</text><text x="4" y="83">Diverse scenes</text><rect x="115" y="20" width="186" height="26" fill="#c5bddc"/><rect x="115" y="64" width="243" height="26" fill="#7159ac"/><text x="309" y="39">62%</text><text x="366" y="83">81%</text><path d="M115 10V104H415" stroke="#aaa6b2" fill="none"/></g></svg>
+<figcaption>Figure 1. Grasp success in unseen scenes.</figcaption>
+<h2>3　Limitations</h2><p id="c">Our experiment isolates changes in background appearance. Further evaluation is needed to establish whether the same policy can handle unfamiliar objects.</p>
+</article></div><aside></aside></main><dialog class="air-modal"></dialog>
+<script>/*bundle*/</script></html>

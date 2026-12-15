@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.log
+data.json
+.env*
+local-backups/
+docs/
+产品形态分析.md
+.obsidian/
+.env
+*.pem
+*.key
+*.pdf
+*.zip
+.DS_Store

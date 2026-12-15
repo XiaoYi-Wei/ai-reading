@@ -1,0 +1,25 @@
+{
+  "name": "ai-reading",
+  "version": "0.5.0",
+  "private": true,
+  "scripts": {
+    "check": "npm run skills && tsc --noEmit",
+    "build": "npm run check && node build.mjs",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "test:ui": "node test/demo.mjs",
+    "skills": "node scripts/skills.mjs",
+    "pretest": "npm run skills"
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.2",
+    "obsidian": "^1.16.0",
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.3",
+    "typescript": "5.9.3"
+  },
+  "type": "module",
+  "license": "MIT",
+  "author": "Xiaoyi"
+}
