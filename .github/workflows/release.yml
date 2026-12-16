@@ -29,6 +29,12 @@ jobs:
           npm ci
           npm run build
           npm test
+          node scripts/check-release.mjs
+          if test -f "releases/$VERSION.md"; then
+            cp "releases/$VERSION.md" dist/release-notes.md
+          else
+            printf '%s\n' "桌面版。更新时请保留已有的 data.json。使用 AI 前请查看 README 中的隐私和费用说明。" > dist/release-notes.md
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: plugin
@@ -37,6 +43,7 @@ jobs:
             dist/ai-reading/manifest.json
             dist/ai-reading/styles.css
             dist/ai-reading.zip
+            dist/release-notes.md
           if-no-files-found: error
   release:
     needs: build
@@ -50,7 +57,7 @@ jobs:
       - run: |
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "AI Reading $VERSION" \
-            --notes "桌面版。下载 ai-reading.zip，解压至库内的 .obsidian/plugins 目录。首次启用可离线试读或接入已有文献目录。使用 AI 前请查看 README 中的数据发送范围与费用说明。" \
+            --notes-file release-notes.md \
             ai-reading/main.js ai-reading/manifest.json ai-reading/styles.css ai-reading.zip
         env:
           GH_TOKEN: ${{ github.token }}

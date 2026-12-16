@@ -54,6 +54,77 @@ test("summarization covers all chunks before synthesis", async () => {
   assert.match(calls.at(-2), /END/);
   assert.match(calls.at(-1), /摘要/);
 });
+test("OpenAI list and streaming chat share renderer networking and preserve split UTF-8", async (t) => {
+  const base = "https://api.openai.com/v1",
+    signal = new AbortController().signal;
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.Authorization, "Bearer mock-key");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.redirect, "error");
+    if (options.method === "GET") {
+      assert.equal(url, base + "/models");
+      return Response.json({ data: [{ id: "demo" }] });
+    }
+    assert.equal(url, base + "/chat/completions");
+    assert.equal(JSON.parse(options.body).stream, true);
+    const bytes = new TextEncoder().encode(
+      'data: {"choices":[{"delta":{"content":"好"}}]}\n\ndata: [DONE]\n',
+    );
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+          controller.close();
+        },
+      }),
+    );
+  });
+  assert.deepEqual(await listModels(base, "mock-key", signal), ["demo"]);
+  const parts = [];
+  assert.equal(
+    await complete({ base, model: "demo" }, "mock-key", [], signal, (s) =>
+      parts.push(s),
+    ),
+    "好",
+  );
+  assert.deepEqual(parts, ["好"]);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+test("OpenAI auth and transport failures stay distinct and POST is never replayed", async (t) => {
+  const base = "https://api.openai.com/v1",
+    signal = new AbortController().signal;
+  const fetch = t.mock.method(globalThis, "fetch", async (_url, o) => {
+    if (o.method === "GET")
+      return new Response("private details", { status: 401 });
+    throw new TypeError("fetch failed");
+  });
+  await assert.rejects(listModels(base, "mock-key", signal), /401/);
+  await assert.rejects(
+    complete({ base, model: "demo" }, "mock-key", [], signal),
+    /系统代理/,
+  );
+  assert.equal(fetch.mock.callCount(), 2);
+});
+test("renderer abort cancels an in-flight request and releases the timer", async (t) => {
+  const ctrl = new AbortController();
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url, o) =>
+      new Promise((_, reject) => {
+        o.signal.addEventListener("abort", () => reject(o.signal.reason), {
+          once: true,
+        });
+      }),
+  );
+  const pending = listModels(
+    "https://api.openai.com/v1",
+    "mock-key",
+    ctrl.signal,
+  );
+  ctrl.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+});
 test("network restrictions and normalized chat endpoint", () => {
   assert.throws(() => endpoint("http://remote.example"));
   assert.throws(() => endpoint("https://example.com?token=abc"));

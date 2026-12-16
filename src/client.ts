@@ -1,5 +1,6 @@
 import * as http from "node:http";
 import * as https from "node:https";
+import * as timers from "node:timers";
 
 type ResponseBody = {
   error?: unknown;
@@ -53,6 +54,96 @@ export function endpoint(base: string) {
   return url;
 }
 
+function checkStatus(status: number | undefined, listing: boolean) {
+  if (status === 200) return;
+  const hints: Record<number, string> = {
+    401: "服务商拒绝了身份验证，请核对接口地址和 API Key。",
+    403: "请检查接口权限和服务可用范围。",
+    404: listing ? "可手动输入模型 ID。" : "请检查接口地址及模型名。",
+    429: "请检查额度或稍后重试。",
+    400: "请检查请求参数、流式输出支持及上下文长度。",
+  };
+  throw Error(
+    "接口返回 " + status + "，" + (hints[status ?? 0] || "请检查服务状态。"),
+  );
+}
+
+async function* responseText(
+  url: URL,
+  key: string,
+  signal: AbortSignal,
+  body?: string,
+): AsyncGenerator<string> {
+  const listing = body === undefined;
+  const method = listing ? "GET" : "POST";
+  const timeout = listing ? 20000 : 120000;
+  const timedOut =
+    (listing ? "获取模型" : "等待模型响应") + "超时，请检查网络和代理设置。";
+  const headers: Record<string, string> = {};
+  if (key) headers.Authorization = "Bearer " + key;
+  if (!listing) headers["Content-Type"] = "application/json";
+  signal.throwIfAborted();
+
+  // Electron's renderer follows the OS proxy. Keep Node for local and third-party
+  // servers that may not accept browser CORS requests. Never replay a billed POST.
+  if (url.origin === "https://api.openai.com") {
+    const idle = new AbortController();
+    const combined = AbortSignal.any([signal, idle.signal]);
+    const start = () => timers.setTimeout(() => idle.abort(), timeout);
+    let timer = start();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    try {
+      const res = await fetch(url.href, {
+        method,
+        headers,
+        body,
+        signal: combined,
+        credentials: "omit",
+        redirect: "error",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      });
+      reader = res.body?.getReader();
+      checkStatus(res.status, listing);
+      if (!reader) throw Error("模型服务未返回响应内容。");
+      const decoder = new TextDecoder();
+      while (true) {
+        timers.clearTimeout(timer);
+        timer = start();
+        const { done, value } = await reader.read();
+        if (done) break;
+        yield decoder.decode(value, { stream: true });
+      }
+      const tail = decoder.decode();
+      if (tail) yield tail;
+    } catch (e) {
+      signal.throwIfAborted();
+      if (idle.signal.aborted) throw Error(timedOut);
+      if (e instanceof TypeError)
+        throw Error("无法连接 OpenAI 或连接中断，请检查网络和系统代理。");
+      throw e;
+    } finally {
+      timers.clearTimeout(timer);
+      if (reader) await reader.cancel().catch(() => {});
+    }
+    return;
+  }
+  const transport = url.protocol === "https:" ? https : http;
+  const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    const req = transport.request(url, { method, signal, headers }, resolve);
+    req.on("error", reject);
+    req.setTimeout(timeout, () => req.destroy(Error(timedOut)));
+    req.end(body);
+  });
+  try {
+    checkStatus(res.statusCode, listing);
+    res.setEncoding("utf8");
+    for await (const chunk of res) yield String(chunk);
+  } finally {
+    res.destroy();
+  }
+}
+
 export async function listModels(
   base: string,
   key: string,
@@ -60,27 +151,8 @@ export async function listModels(
 ) {
   const url = endpoint(base);
   url.pathname = url.pathname.replace(/\/chat\/completions$/, "/models");
-  const transport = url.protocol === "https:" ? https : http;
-  const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
-    const req = transport.get(
-      url,
-      { signal, headers: key ? { Authorization: "Bearer " + key } : {} },
-      resolve,
-    );
-    req.on("error", reject);
-    req.setTimeout(20000, () => req.destroy(Error("获取模型超时")));
-  });
-  if (res.statusCode !== 200) {
-    res.destroy();
-    throw Error(
-      res.statusCode === 401
-        ? "密钥无效，请核对服务商和 API Key。"
-        : "获取列表失败（" + res.statusCode + "），可以手动输入模型 ID。",
-    );
-  }
-  res.setEncoding("utf8");
   let body = "";
-  for await (const chunk of res) {
+  for await (const chunk of responseText(url, key, signal)) {
     body += chunk;
     if (body.length > 8_000_000) throw Error("模型列表过大，请手动填写。");
   }
@@ -121,42 +193,11 @@ export async function complete(
 ) {
   const url = endpoint(cfg.base);
   if (!cfg.model.trim()) throw Error("请在 AI 精读设置中填写模型名。");
-  const transport = url.protocol === "https:" ? https : http;
-  const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
-    const req = transport.request(
-      url,
-      {
-        method: "POST",
-        signal,
-        headers: {
-          "Content-Type": "application/json",
-          ...(key ? { Authorization: "Bearer " + key } : {}),
-        },
-      },
-      resolve,
-    );
-    req.on("error", reject);
-    req.setTimeout(120000, () => req.destroy(Error("模型响应超时，请重试。")));
-    req.end(
-      JSON.stringify({ model: cfg.model.trim(), messages, stream: true }),
-    );
+  const body = JSON.stringify({
+    model: cfg.model.trim(),
+    messages,
+    stream: true,
   });
-  if (res.statusCode !== 200) {
-    res.destroy();
-    const hints: Record<number, string> = {
-      401: "检查密钥",
-      403: "检查接口权限",
-      404: "检查地址及模型名",
-      429: "请检查额度或稍后重试",
-      400: "检查模型是否支持流式输出，以及上下文长度",
-    };
-    throw Error(
-      "接口返回 " +
-        res.statusCode +
-        "，" +
-        (hints[res.statusCode!] || "请检查服务状态。"),
-    );
-  }
   let text = "",
     buffer = "",
     finished = false;
@@ -177,9 +218,9 @@ export async function complete(
       update?.(text);
     }
   }
-  res.setEncoding("utf8");
-  for await (const data of res) {
+  for await (const data of responseText(url, key, signal, body)) {
     buffer += data;
+    if (buffer.trimStart().startsWith("{")) continue;
     let n;
     while ((n = buffer.indexOf("\n")) !== -1) {
       parse(buffer.slice(0, n));

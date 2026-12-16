@@ -29,6 +29,8 @@ Use PDFs with a text layer. Scanned pages have no OCR support. Columns and formu
 
 ## Privacy and services
 
+From 0.5.2, requests to `https://api.openai.com` use the Obsidian window's network connection and follow the system proxy. If loading models times out, check connectivity and your proxy before replacing the key. Other providers and local endpoints still use Node.js networking.
+
 - Reading and notes are free and need no account. The plugin reads the external PDF you choose or drop to copy it into your vault. It has no telemetry.
 - Optional requests go to the endpoint you configure, such as DeepSeek, OpenAI, Qwen or a compatible local server. Third-party accounts, API keys and charges may apply. Fetching models contacts that service. Testing a connection sends a short prompt.
 - With a model enabled, selecting text sends it for translation by default. You can switch to manual translation. Discussion sends your question, excerpts and up to four recent exchanges, even when you switch providers. Full translation and synthesis send all extractable text, sometimes in multiple requests. Synthesis also sends selected items and thoughts.
