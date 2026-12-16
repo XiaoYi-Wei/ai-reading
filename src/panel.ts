@@ -1,3 +1,4 @@
+import { tr, profileLabel, type Locale } from "./i18n.ts";
 import {
   discussion,
   translation,
@@ -21,6 +22,7 @@ export type Profile = {
   models?: string[];
 };
 export type Options = {
+  locale?: Locale;
   profiles: Profile[];
   defaults: Record<Role, string>;
   lang: string;
@@ -100,11 +102,11 @@ export function btn(
   };
   return b;
 }
-const roles: Record<Role, string> = {
-  chat: "讨论",
-  translate: "翻译",
-  note: "收录",
-};
+const roles = (): Record<Role, string> => ({
+  chat: tr("Discuss", "讨论"),
+  translate: tr("Translate", "翻译"),
+  note: tr("Saved", "收录"),
+});
 const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class Panel {
@@ -177,7 +179,12 @@ export class Panel {
         return;
       const p = this.profile("selection");
       if (!p?.base || !p.model || settings.enabled === false) {
-        this.status("离线中，未发送选中文字。可在设置中启用模型。");
+        this.status(
+          tr(
+            "Offline. Your selection stayed local. Enable a model in settings.",
+            "离线中，未发送选中文字。可在设置中启用模型。",
+          ),
+        );
         return;
       }
       const key = JSON.stringify([p.base, p.model, settings.lang]);
@@ -269,18 +276,28 @@ export class Panel {
   ) {
     if (this.busy || !this.paper) return;
     if (!this.paper.doc.length) {
-      this.status("原文没有可提取文字，笔记仍会保存。使用模型前请先做 OCR。");
+      this.status(
+        tr(
+          "No text could be extracted. Notes will still be saved. Run OCR before using AI.",
+          "原文没有可提取文字，笔记仍会保存。使用模型前请先做 OCR。",
+        ),
+      );
       return;
     }
     const p = this.profile(role);
     if (!p?.model || !p?.base || this.host.settings.enabled === false) {
-      this.status("离线中，请在设置中保存并启用模型。");
+      this.status(
+        tr(
+          "Offline. Save and enable a model in settings.",
+          "离线中，请在设置中保存并启用模型。",
+        ),
+      );
       this.host.configure();
       return;
     }
     const controller = (this.abort = new AbortController());
     this.translating = role === "selection";
-    this.message = p.name + " · 正在处理…";
+    this.message = profileLabel(p.name) + tr(" · Working…", " · 正在处理…");
     this.stream = "";
     this.draw(true);
     try {
@@ -304,7 +321,10 @@ export class Panel {
     } catch (e) {
       if (this.abort === controller)
         this.message = controller.signal.aborted
-          ? "已停止，之前完成的内容已保留。"
+          ? tr(
+              "Stopped. Completed work has been saved.",
+              "已停止，之前完成的内容已保留。",
+            )
           : fail(e);
     } finally {
       if (this.abort === controller) {
@@ -371,7 +391,13 @@ export class Panel {
         s.translationKey = id;
       }
       for (let i = s.translations.length; i < paper.doc.length; i++) {
-        this.status(p.name + " · 翻译 " + (i + 1) + " / " + paper.doc.length);
+        this.status(
+          profileLabel(p.name) +
+            tr(" · Translating ", " · 翻译 ") +
+            (i + 1) +
+            " / " +
+            paper.doc.length,
+        );
         const result = await ask(
           translation(paper.doc[i].text, lang),
           this.delta,
@@ -405,12 +431,13 @@ export class Panel {
     if (t.quote) {
       const q = btn(
         entry,
-        (t.quote.page ? "第 " + t.quote.page + " 页  ↗  " : "原文  ↗  ") +
-          t.quote.text,
+        (t.quote.page
+          ? tr("p. ", "第 ") + t.quote.page + tr("  ↗  ", " 页  ↗  ")
+          : tr("Source  ↗  ", "原文  ↗  ")) + t.quote.text,
         () => this.host.open(t.quote?.page),
         "air-quote",
       );
-      q.title = "回到原文";
+      q.title = tr("Back to source", "回到原文");
     }
     if (t.question) el(entry, "div", "air-question", t.question);
     if (t.answer) {
@@ -418,18 +445,20 @@ export class Panel {
         entry,
         "small",
         "air-by",
-        (t.kind === "translation" ? "译文" : "回答") +
+        (t.kind === "translation"
+          ? tr("Translation", "译文")
+          : tr("Answer", "回答")) +
           "  ·  " +
-          (t.model || "AI"),
+          profileLabel(t.model || "AI"),
       );
       el(entry, "div", "air-answer", t.answer);
     }
     const row = el(entry, "div", "air-row");
-    if (t.saved) el(row, "small", "air-by", "已写入文献");
+    if (t.saved) el(row, "small", "air-by", tr("Added to notes", "已写入文献"));
     else
       btn(
         row,
-        t.keep ? "✓ 已收录" : "＋ 收录",
+        t.keep ? tr("✓ Saved", "✓ 已收录") : tr("＋ Save", "＋ 收录"),
         () => {
           t.keep = !t.keep;
           this.host.persist();
@@ -437,11 +466,12 @@ export class Panel {
         },
         t.keep ? "air-link" : "",
       );
-    if (t.quote) btn(row, "追问", () => this.select(t.quote!, "chat"));
+    if (t.quote)
+      btn(row, tr("Ask", "追问"), () => this.select(t.quote!, "chat"));
     if (this.role === "note") {
       const edit = el(entry, "textarea", "air-thought");
       edit.rows = 2;
-      edit.placeholder = "补充我的想法…";
+      edit.placeholder = tr("Add a thought…", "补充我的想法…");
       edit.value = t.thought || "";
       edit.oninput = () => {
         t.thought = edit.value;
@@ -456,23 +486,37 @@ export class Panel {
     const y = root.querySelector(".air-body")?.scrollTop || 0;
     root.replaceChildren();
     const bar = el(root, "div", "air-row air-top");
-    if (h.catalog) btn(bar, "文献库", h.catalog, "air-link");
-    btn(bar, "＋ 导入", h.pick);
-    btn(bar, "当前文献", h.current);
-    btn(bar, "最近阅读", h.library);
-    btn(bar, h.catalog ? "设置" : "模型", h.configure, "air-right");
+    if (h.catalog) btn(bar, tr("Library", "文献库"), h.catalog, "air-link");
+    btn(bar, tr("＋ Import", "＋ 导入"), h.pick);
+    btn(bar, tr("Current file", "当前文献"), h.current);
+    btn(bar, tr("Last read", "最近阅读"), h.library);
+    btn(
+      bar,
+      h.catalog ? tr("Settings", "设置") : tr("Model", "模型"),
+      h.configure,
+      "air-right",
+    );
     if (!p) {
       const blank = el(root, "div", "air-blank");
-      el(blank, "h3", "", "从一篇文献开始");
+      el(blank, "h3", "", tr("Start with a paper", "从一篇文献开始"));
       el(
         blank,
         "p",
         "",
-        "导入 PDF，或打开库内 PDF、Markdown 或关联的论文笔记。",
+        tr(
+          "Import a PDF or open a PDF, Markdown file or linked note in the vault.",
+          "导入 PDF，或打开库内 PDF、Markdown 或关联的论文笔记。",
+        ),
       );
-      if (h.catalog) btn(blank, "浏览文献库", h.catalog, "air-primary");
-      else btn(blank, "导入 PDF", h.pick, "air-primary");
-      btn(blank, "继续上次阅读", h.resume);
+      if (h.catalog)
+        btn(
+          blank,
+          tr("Browse library", "浏览文献库"),
+          h.catalog,
+          "air-primary",
+        );
+      else btn(blank, tr("Import PDF", "导入 PDF"), h.pick, "air-primary");
+      btn(blank, tr("Resume reading", "继续上次阅读"), h.resume);
       el(root, "div", "air-status", this.message);
       return;
     }
@@ -484,24 +528,24 @@ export class Panel {
     el(meta, "small", "air-by", p.coverage);
     btn(
       meta,
-      s.target ? "文献记录 ↗" : "关联笔记",
+      s.target ? tr("History ↗", "文献记录 ↗") : tr("Link note", "关联笔记"),
       h.note,
       "air-link air-right",
     );
     if (h.checkpoint) {
       const b = btn(
         file,
-        p.noteStatus || "保存阅读笔记",
+        p.noteStatus || tr("Save notes", "保存阅读笔记"),
         h.checkpoint,
         "air-log-status",
       );
-      b.title = "立即保存阅读笔记";
+      b.title = tr("Save reading notes now", "立即保存阅读笔记");
     }
     const tabs = el(root, "nav", "air-row air-tabs");
     for (const r of ["chat", "translate", "note"] as Role[]) {
       btn(
         tabs,
-        roles[r] + (r === "note" ? " " + this.saved.length : ""),
+        roles()[r] + (r === "note" ? " " + this.saved.length : ""),
         () => {
           this.role = r;
           this.message = "";
@@ -513,7 +557,7 @@ export class Panel {
     if (this.role !== "note")
       btn(
         tabs,
-        "结束阅读",
+        tr("Finish", "结束阅读"),
         () => {
           h.finishReading?.();
           this.role = "note";
@@ -531,7 +575,7 @@ export class Panel {
         s.translations.length +
           " / " +
           p.doc.length +
-          " 段已翻译 · " +
+          tr(" sections translated · ", " 段已翻译 · ") +
           h.settings.lang,
       );
       const pro = this.profile("translate");
@@ -544,7 +588,10 @@ export class Panel {
           body,
           "p",
           "air-muted",
-          "当前显示上次的译文。重新翻译会替换该缓存。",
+          tr(
+            "Showing the last translation. Translating again will replace it.",
+            "当前显示上次的译文。重新翻译会替换该缓存。",
+          ),
         );
       s.translations.forEach((text, i) => {
         const part = p.doc[i];
@@ -552,10 +599,12 @@ export class Panel {
         const entry = el(body, "section", "air-entry");
         btn(entry, label(part, i) + " ↗", () => h.open(part.page), "air-link");
         const orig = el(entry, "details");
-        el(orig, "summary", "", "对照原文");
+        el(orig, "summary", "", tr("Show source", "对照原文"));
         el(orig, "div", "air-muted", part.text);
         el(entry, "div", "air-answer", text);
-        btn(entry, "追问这段", () => this.select(part, "chat"));
+        btn(entry, tr("Ask about this", "追问这段"), () =>
+          this.select(part, "chat"),
+        );
       });
     } else {
       const turns =
@@ -568,7 +617,9 @@ export class Panel {
           blank,
           "h3",
           "",
-          this.role === "chat" ? "想从哪里读起？" : "留下值得回看的内容",
+          this.role === "chat"
+            ? tr("Where would you like to start?", "想从哪里读起？")
+            : tr("Save passages to revisit", "留下值得回看的内容"),
         );
         el(
           blank,
@@ -576,17 +627,35 @@ export class Panel {
           "",
           this.role === "chat"
             ? h.settings.autoTranslate === false
-              ? "选中原文后点击翻译、追问或摘录。"
-              : "选中原文即可自动翻译，也可以追问或摘录。"
+              ? tr(
+                  "Select text and choose Translate, Ask or Clip.",
+                  "选中原文后点击翻译、追问或摘录。",
+                )
+              : tr(
+                  "Select text to translate automatically, ask a question or save an excerpt.",
+                  "选中原文即可自动翻译，也可以追问或摘录。",
+                )
             : h.checkpoint
-              ? "阅读笔记自动保存。即使没有收录，也可以根据原文生成 AI 总结。"
-              : "选中原文点「摘录」，或在回答下点「收录」。整理时只带上你选中的记录和原文。",
+              ? tr(
+                  "Reading notes are saved automatically. You can generate a summary even without saved excerpts.",
+                  "阅读笔记自动保存。即使没有收录，也可以根据原文生成 AI 总结。",
+                )
+              : tr(
+                  "Choose Clip on a passage or Save below an answer. Summaries use the source and your saved items.",
+                  "选中原文点「摘录」，或在回答下点「收录」。整理时只带上你选中的记录和原文。",
+                ),
         );
         if (this.role === "chat")
           for (const q of [
-            "这篇论文解决了什么问题？",
-            "关键结论有哪些实验证据？",
-            "有哪些值得质疑的假设？",
+            tr(
+              "What problem does this paper address?",
+              "这篇论文解决了什么问题？",
+            ),
+            tr(
+              "What evidence supports the key findings?",
+              "关键结论有哪些实验证据？",
+            ),
+            tr("Which assumptions deserve scrutiny?", "有哪些值得质疑的假设？"),
           ]) {
             btn(blank, q, () => {
               this.prompt = q;
@@ -605,7 +674,12 @@ export class Panel {
       root
         .querySelectorAll("button,textarea")
         .forEach((b) => b.setAttribute("disabled", ""));
-      btn(foot, "停止生成", () => this.abort?.abort(), "air-primary");
+      btn(
+        foot,
+        tr("Stop", "停止生成"),
+        () => this.abort?.abort(),
+        "air-primary",
+      );
       body.scrollTop = body.scrollHeight;
       return;
     }
@@ -614,7 +688,9 @@ export class Panel {
         const q = btn(
           foot,
           "×  " +
-            (this.quote.page ? "第 " + this.quote.page + " 页 · " : "") +
+            (this.quote.page
+              ? tr("p. ", "第 ") + this.quote.page + tr(" · ", " 页 · ")
+              : "") +
             this.quote.text,
           () => {
             this.quote = undefined;
@@ -622,11 +698,13 @@ export class Panel {
           },
           "air-chip",
         );
-        q.title = "移除引用";
+        q.title = tr("Remove quote", "移除引用");
       }
       const edit = el(foot, "textarea", "air-input");
       edit.rows = 2;
-      edit.placeholder = this.quote ? "围绕选段追问…" : "问这篇文献…";
+      edit.placeholder = this.quote
+        ? tr("Ask about this passage…", "围绕选段追问…")
+        : tr("Ask about this paper…", "问这篇文献…");
       edit.value = this.prompt;
       edit.oninput = () => {
         this.prompt = edit.value;
@@ -642,8 +720,10 @@ export class Panel {
     }
     const row = el(foot, "div", "air-row");
     const models = el(row, "select");
-    models.title =
-      "选择" + (this.role === "note" ? "整理" : roles[this.role]) + "模型";
+    models.title = tr(
+      "Choose a model",
+      "选择" + (this.role === "note" ? "整理" : roles()[this.role]) + "模型",
+    );
     const active = this.profile(this.role);
     for (const pro of choices(h.settings)) {
       const opt = el(models, "option", "", pro.provider ? pro.model : pro.name);
@@ -655,7 +735,9 @@ export class Panel {
       models.remove();
       btn(
         row,
-        h.settings.profiles.length ? "离线 · 启用" : "配置模型",
+        h.settings.profiles.length
+          ? tr("Offline · Enable", "离线 · 启用")
+          : tr("Configure models", "配置模型"),
         h.configure,
         "air-link",
       );
@@ -667,9 +749,14 @@ export class Panel {
     };
     const primary = "air-primary air-right";
     if (this.role === "chat")
-      btn(row, "发送 ↑", () => void this.send(), primary);
+      btn(row, tr("Send ↑", "发送 ↑"), () => void this.send(), primary);
     if (this.role === "note")
-      btn(row, "整理并预览", () => void this.finish(), primary);
+      btn(
+        row,
+        tr("Preview summary", "整理并预览"),
+        () => void this.finish(),
+        primary,
+      );
     if (this.role === "translate") {
       const pro = this.profile("translate");
       const same =
@@ -679,12 +766,12 @@ export class Panel {
       btn(
         row,
         done
-          ? "已完成"
+          ? tr("Done", "已完成")
           : !s.translations.length
-            ? "翻译全文"
+            ? tr("Translate all", "翻译全文")
             : same
-              ? "继续翻译"
-              : "重新翻译",
+              ? tr("Continue", "继续翻译")
+              : tr("Retranslate", "重新翻译"),
         () => void this.full(),
         primary,
       ).disabled = done;
@@ -695,16 +782,16 @@ export class Panel {
       "small",
       "air-by",
       !profile
-        ? "未连接模型，可离线摘录"
+        ? tr("Offline. You can still clip text.", "未连接模型，可离线摘录")
         : h.settings.enabled === false
-          ? "离线中 · 不发送文献内容"
+          ? tr("Offline · No text sent", "离线中 · 不发送文献内容")
           : (this.role === "chat"
-              ? "相关段落与最近 4 轮"
+              ? tr("Relevant text and last 4 exchanges", "相关段落与最近 4 轮")
               : this.role === "note"
-                ? "全文和本次收录"
-                : "全部可读文字") +
+                ? tr("Full text and saved items", "全文和本次收录")
+                : tr("All readable text", "全部可读文字")) +
             " → " +
-            profile.name,
+            profileLabel(profile.name),
     );
     body.scrollTop = end ? body.scrollHeight : y;
   }
@@ -720,16 +807,19 @@ export function toolbar(
   const box = el(container, "div", "air-bubble");
   box.onmousedown = (e) => e.preventDefault();
   for (const [key, name] of [
-    ["translate", "翻译"],
-    ["chat", "追问"],
-    ["clip", "摘录"],
+    ["translate", tr("Translate", "翻译")],
+    ["chat", tr("Ask", "追问")],
+    ["clip", tr("Clip", "摘录")],
   ] as const) {
     if (key === "translate" && automatic) continue;
     const b = btn(box, name, () => {
       box.remove();
       run(key);
     });
-    if (key === "translate") b.title = "发送选区至 " + (model || "翻译模型");
+    if (key === "translate")
+      b.title =
+        tr("Send selection to ", "发送选区至 ") +
+        (model ? profileLabel(model) : tr("translation model", "翻译模型"));
   }
   box.style.left =
     Math.max(

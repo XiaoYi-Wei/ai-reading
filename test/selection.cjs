@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 module.exports=async function(req){
   const code=fs.readFileSync(__dirname+'/../dist/ai-reading/main.js','utf8');
-  const Panel=new Function('require','module',code+'\nreturn Panel')(req,{});
+  const Panel=new Function('require','module',code+'\nsetLocale("zh-CN");return Panel')(req,{});
   const wait=n=>new Promise(r=>setTimeout(r,n));
   let calls=0,configured=0;
   const config={profiles:[{name:'test',base:'mock',model:'mock'}],defaults:{},lang:'中文'};

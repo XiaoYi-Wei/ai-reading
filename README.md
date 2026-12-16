@@ -1,44 +1,79 @@
 # AI Reading
 
-Read a PDF or Markdown file in Obsidian and keep a local record of every reading session. You can save an excerpt without a model, follow a page link back to the source, or resume a paper from your library. Optional AI tools translate passages, discuss evidence and prepare a note for review.
+**English** · [简体中文](README.zh-CN.md) &nbsp; | &nbsp; [Install in Obsidian](https://community.obsidian.md/plugins/ai-reading) · [Releases](https://github.com/XiaoYi-Wei/ai-reading/releases) · [Report an issue](https://github.com/XiaoYi-Wei/ai-reading/issues)
 
-[中文使用指南](README.zh-CN.md) · [Community listing](https://community.obsidian.md/plugins/ai-reading) · [Releases](https://github.com/XiaoYi-Wei/ai-reading/releases)
+Read PDFs and Markdown in Obsidian and pick up where you left off. Each reading session creates a Markdown entry with a link back to the source, even if you never ask a question. Connect a model when you want to translate text, discuss a passage or draft a summary.
 
-The interface and study prompts are in Chinese. Requires Obsidian Desktop 1.11.4 or newer.
+**Obsidian Desktop 1.11.4+** · **English by default** · **No account needed for offline reading**
 
-## Installation
+![English library preview with six fictional papers, reading positions, search and filters](assets/library-en.png)
 
-Search for **AI Reading** in Community plugins once the directory review passes. To install manually, download the three files named `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/XiaoYi-Wei/ai-reading/releases/latest). Put them together in `.obsidian/plugins/ai-reading/` inside your vault. Restart Obsidian and enable AI Reading. Preserve your existing `data.json` when upgrading.
+## Try it in an empty vault
 
-## First session
+1. Open **Settings → Community plugins → Browse**, search for **AI Reading**, then install and enable it.
+2. Click the book icon in the ribbon and choose **Try a sample**. The plugin creates any missing folders and adds a short fictional article to your notes folder.
+3. Select the last sentence and choose **Clip**. Open **History ↗** to see the saved entry.
+4. Return to **Library → Continue reading** to reopen the article. A new entry appears in the same note.
 
-1. Select the book icon in the ribbon to open the library. You can start with an empty vault and no model or account.
-2. Drop a PDF into the library and confirm the copy. Missing folders are created on demand. To try the workflow without a PDF, choose **创建试读示例**. This creates a fictional example in your notes folder.
-3. If you already have a collection, choose **使用已有目录** and enter vault-relative paths for notes and PDFs. Only direct children are listed. Changing a folder setting does not move files. Linked documents and previous sessions remain available. Hidden folders and directories named 个人记录 or 日记 are excluded.
-4. Select a passage and choose **摘录** to save it. Open **文献记录** to see your record. Reopening the paper through AI Reading appends a new session, even if you ask no questions.
+Already have a library? Choose **Use existing folders** or open **Settings → Reading & notes**. Enter paths relative to your vault. The library lists files directly inside each folder and keeps links to previous sessions. It skips hidden folders and folders named `个人记录` or `日记`. Changing a path leaves existing files in place.
 
-A session can append to an existing linked note or to a Markdown file read inside the notes folder. The plugin keeps edits to earlier entries. For other sources it normally creates a separate note. The default folders are `文献库/笔记` for notes and `文献库/PDF` for PDFs.
+## Choose a language
 
-## Optional AI tools
+Click **简体中文** at the top of the library or plugin settings to switch to Simplified Chinese. Click **English** to switch back. The choice applies to the interface, built-in example, discussion prompts and new notes. Your saved paths, provider settings and reading history stay in place.
 
-Under **模型与 API**, configure a Chat Completions endpoint, select or enter a model ID, and save. Choose separate models for selected text, full translation, discussion and note synthesis under **模型分工**. Use **阅读与归档** to change the language, paths or automatic selection behavior.
+Set the **Target language** for selection and full-text translation separately under **Reading & notes**. For example, you can keep an English interface and translate papers into Spanish.
 
-The [reading-library skill](skills/reading-library/SKILL.md) ships inside the plugin. The build embeds the folder defaults, sample and task instructions. Local code manages folders and notes. No external skill manager is required.
+<details>
+<summary>Manual installation and upgrades</summary>
 
-Use PDFs with a text layer. Scanned pages have no OCR support. Columns and formulas can be extracted out of order. Check quotations, model output and page references before appending a summary.
+Download one package from the [latest release](https://github.com/XiaoYi-Wei/ai-reading/releases/latest).
 
-## Privacy and services
+| Package | Initial language | Default folders for a new library |
+| --- | --- | --- |
+| [ai-reading.zip](https://github.com/XiaoYi-Wei/ai-reading/releases/latest/download/ai-reading.zip) | English | `Reading Library/Notes` and `Reading Library/PDF` |
+| [ai-reading-zh-CN.zip](https://github.com/XiaoYi-Wei/ai-reading/releases/latest/download/ai-reading-zh-CN.zip) | Simplified Chinese | `文献库/笔记` and `文献库/PDF` |
 
-From 0.5.2, requests to `https://api.openai.com` use the Obsidian window's network connection and follow the system proxy. If loading models times out, check connectivity and your proxy before replacing the key. Other providers and local endpoints still use Node.js networking.
+Extract the archive into `.obsidian/plugins/` inside your vault. Check that `ai-reading/` contains `main.js`, `manifest.json` and `styles.css`. Restart Obsidian and enable AI Reading. Both packages share the same plugin ID. Install only one and keep your existing `data.json` when upgrading. A saved language choice takes precedence over the package default.
 
-- Reading and notes are free and need no account. The plugin reads the external PDF you choose or drop to copy it into your vault. It has no telemetry.
-- Optional requests go to the endpoint you configure, such as DeepSeek, OpenAI, Qwen or a compatible local server. Third-party accounts, API keys and charges may apply. Fetching models contacts that service. Testing a connection sends a short prompt.
-- With a model enabled, selecting text sends it for translation by default. You can switch to manual translation. Discussion sends your question, excerpts and up to four recent exchanges, even when you switch providers. Full translation and synthesis send all extractable text, sometimes in multiple requests. Synthesis also sends selected items and thoughts.
-- API keys use Obsidian secret storage. Reading data, translations and conversations are stored in plugin data. Completed discussions, excerpts and selection translations are also saved as plain text in Markdown, including exchanges you have not selected for synthesis. Notes and plugin data may sync with the vault.
+</details>
+
+## Read and take notes
+
+| Task | How it works |
+| --- | --- |
+| Import a PDF | Drag a PDF into **Library** or choose **Import paper**. Confirm before copying. Matching files are checked by size and content. |
+| Find a paper | Search by title, topic, year or DOI. Filter by source, reading history or items to review. Link existing PDFs with a `PDF` property containing an Obsidian link or list of links. |
+| Keep a record | The plugin saves progress, excerpts, completed selection translations, discussions and personal thoughts. A Markdown source in the notes folder can receive entries directly. Other sources use a linked or separate note. |
+| Translate | Select text for automatic translation when AI is enabled. For longer papers, choose **Translate → Translate all**. You can stop and resume between sections. |
+| Discuss | Choose **Ask** on a passage or type a question in **Discuss**. Use Enter to send and Shift+Enter for a new line. |
+| Review a summary | Choose **Save** under answers worth including, then **Finish → Preview summary**. Check the draft and source references before choosing **Confirm and save**. |
+
+## Connect a model
+
+Open **Settings → Models & API**. Choose OpenAI, DeepSeek, Qwen, a local model or a compatible Chat Completions service. Enter the API key if required. Choose **Get models** or enter a model ID manually, then **Test connection** and **Save and enable**.
+
+Use **Task models** to assign separate models to selections, full translations, discussions and summaries. Compatible endpoints must support streaming. Remote endpoints require HTTPS. Local servers can use HTTP on localhost.
+
+**Before enabling AI**, decide whether selections should be sent automatically. For manual control, choose **Reading & notes → Selection translation → Click to translate**. Use **Go offline** to stop model requests and keep your settings.
+
+## Privacy and costs
+
+- Importing, reading and saving notes work locally. The plugin has no telemetry. Optional AI requests go to the service you configure. Provider accounts, fees and usage limits may apply.
+- **Get models** contacts the provider. **Test connection** sends a short test prompt. Automatic translation sends the selected passage while the reading sidebar is active.
+- Discussion sends your question, relevant source passages and up to four recent exchanges, including after a provider change. Full translation and summaries can send all extractable text in multiple requests. Summaries also include your saved items and thoughts.
+- API keys use Obsidian secret storage. The plugin stores progress, translations and conversations in `data.json`. Markdown entries contain plain text, including completed exchanges you have not selected for a summary. Both files may sync with your vault.
+
+## Troubleshooting
+
+**The PDF opens but AI cannot read it.** Scanned pages need OCR before import. The plugin extracts text only. Check columns, formulas and page references against the original.
+
+**The model list times out.** For `https://api.openai.com`, check the system proxy and connectivity in Obsidian. Other providers and local endpoints use Node.js networking. If the provider has no model list, enter the model ID manually. For HTTP 401, check that the key belongs to the selected endpoint.
 
 ## Development
 
-Use Node.js 24. Run `npm ci`, `npm run build` and `npm test`. Run `npm run test:ui` with Chrome installed to exercise the offline demo. The build regenerates the skill module and writes the release files to `dist/ai-reading/`.
+Use Node.js 24. Run `npm ci`, `npm run build`, `npm test` and `node scripts/check-release.mjs`. With Chrome installed, run `npm run test:ui` to exercise the offline demo.
+
+The build embeds the [English](skills/reading-library/English.md) and [Chinese](skills/reading-library/SKILL.md) reading instructions, sample text and folder defaults. It writes the community build to `dist/ai-reading/` and both ZIP files to `dist/`.
 
 ## License
 

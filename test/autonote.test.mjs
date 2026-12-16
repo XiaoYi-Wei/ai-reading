@@ -1,3 +1,5 @@
+import {setLocale} from "../src/i18n.ts";
+setLocale("zh-CN");
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ReadingLog, sourceText } from "../src/autonote.ts";

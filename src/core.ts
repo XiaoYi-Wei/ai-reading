@@ -1,5 +1,5 @@
+import { tr, currentSkill } from "./i18n.ts";
 import type { Message } from "./client.ts";
-import { readingSkill as skill } from "./skill.generated.ts";
 
 export type Part = { text: string; page?: number };
 export type Turn = {
@@ -51,21 +51,25 @@ export function ref(path: string, page?: number) {
   return (
     "[[" +
     path +
-    (page ? "#page=" + page + "|第 " + page + " 页" : "|原文") +
+    (page
+      ? "#page=" + page + tr("|p. ", "|第 ") + page + tr("", " 页")
+      : tr("|Source", "|原文")) +
     "]]"
   );
 }
 export const label = (p: Part, i: number) =>
-  p.page ? "第 " + p.page + " 页" : "片段 " + (i + 1);
+  p.page
+    ? tr("p. ", "第 ") + p.page + tr("", " 页")
+    : tr("Section ", "片段 ") + (i + 1);
 const system = (task: string): Message => ({
   role: "system",
-  content: skill.safety + "\n" + task,
+  content: currentSkill().safety + "\n" + task,
 });
 const user = (content: string): Message => ({ role: "user", content });
 
 export function translation(text: string, lang: string) {
   return [
-    system(skill.translation.replace("{{language}}", () => lang)),
+    system(currentSkill().translation.replace("{{language}}", () => lang)),
     user(text),
   ];
 }
@@ -111,27 +115,30 @@ export function discussion(
   for (const t of turns.slice(-4)) {
     history.push(
       user(
-        (t.quote ? "引文：" + t.quote.text.slice(0, 800) + "\n" : "") +
-          t.question,
+        (t.quote
+          ? tr("Quote — ", "引文：") + t.quote.text.slice(0, 800) + "\n"
+          : "") + t.question,
       ),
       { role: "assistant", content: t.answer.slice(0, 1600) },
     );
   }
   return [
-    system(skill.discussion),
+    system(currentSkill().discussion),
     ...history,
     user(
-      "原文资料：\n" +
+      tr("Source material\n", "原文资料：\n") +
         evidence +
         "\n\n" +
         (quote
-          ? "选中原文" +
-            (quote.page ? "（第 " + quote.page + " 页）" : "") +
-            "：\n" +
+          ? tr("Selected passage", "选中原文") +
+            (quote.page
+              ? tr(" (p. ", "（第 ") + quote.page + tr(")", " 页）")
+              : "") +
+            tr("\n", "：\n") +
             quote.text +
             "\n"
           : "") +
-        "读者问题：" +
+        tr("Reader’s question — ", "读者问题：") +
         question,
     ),
   ];
@@ -152,31 +159,47 @@ export async function summarize(
       const chunks = splitText(text, 14000),
         results = [];
       for (const [i, chunk] of chunks.entries()) {
-        status("提炼" + name + " " + (i + 1) + " / " + chunks.length);
+        status(
+          tr("Summarize ", "提炼") +
+            name +
+            " " +
+            (i + 1) +
+            " / " +
+            chunks.length,
+        );
         results.push(
           await ask([
-            system(skill.compress.replace("{{source}}", name)),
+            system(currentSkill().compress.replace("{{source}}", name)),
             user(chunk),
           ]),
         );
       }
       const reduced = results.join("\n");
       if (reduced.length > text.length * 0.8)
-        throw Error("分段摘要过长，请换用更擅长摘要的模型。");
+        throw Error(
+          tr(
+            "The section summary is too long. Try another model.",
+            "分段摘要过长，请换用更擅长摘要的模型。",
+          ),
+        );
       text = reduced;
     }
     return text;
   }
-  evidence = await compress(evidence, "原文", 20000);
-  discussion = await compress(discussion, "讨论记录", 9000);
-  status("整理文献笔记");
+  evidence = await compress(evidence, tr("Source", "原文"), 20000);
+  discussion = await compress(
+    discussion,
+    tr("Discussion history", "讨论记录"),
+    9000,
+  );
+  status(tr("Create reading notes", "整理文献笔记"));
   return ask([
-    system(skill.summary),
+    system(currentSkill().summary),
     user(
-      "原文或逐段提要：\n" +
+      tr("Source text or section summaries\n", "原文或逐段提要：\n") +
         evidence +
-        "\n\n阅读讨论：\n" +
-        (discussion || "无"),
+        tr("\n\nReading discussion\n", "\n\n阅读讨论：\n") +
+        (discussion || tr("None", "无")),
     ),
   ]);
 }
@@ -192,7 +215,7 @@ export function safeTitle(name: string) {
     .join("")
     .replace(/[. ]+$/, "");
   if (!s || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s))
-    throw Error("请输入可用的文件名。");
+    throw Error(tr("Enter a valid filename.", "请输入可用的文件名。"));
   return s;
 }
 export function folderPath(folder: string) {
@@ -201,13 +224,18 @@ export function folderPath(folder: string) {
     !s ||
     s.split("/").some((p) => !p || p.startsWith(".") || safeTitle(p) !== p)
   )
-    throw Error("请设置有效的库内文献目录。");
+    throw Error(
+      tr(
+        "Choose a valid library folder in this vault.",
+        "请设置有效的库内文献目录。",
+      ),
+    );
   return s;
 }
 export function header(title: string, path: string) {
   return (
-    "---\n类型: 论文\n领域: []\n" +
-    (path.toLowerCase().endsWith(".pdf") ? "PDF" : "原文") +
+    tr("---\ntype: paper\ntopics: []\n", "---\n类型: 论文\n领域: []\n") +
+    (path.toLowerCase().endsWith(".pdf") ? "PDF" : tr("Source", "原文")) +
     ": " +
     JSON.stringify("[[" + path + "]]") +
     "\n---\n# " +
@@ -231,34 +259,45 @@ export function section(
     .map((t) =>
       [
         t.quote
-          ? "**摘录** " +
+          ? tr("**Excerpt** ", "**摘录** ") +
             ref(path, t.quote.page) +
             "\n\n" +
             quoted(t.quote.text)
           : "",
-        t.kind === "chat" ? "**我的问题**\n\n" + quoted(t.question) : "",
+        t.kind === "chat"
+          ? tr("**My question**\n\n", "**我的问题**\n\n") + quoted(t.question)
+          : "",
         t.answer
           ? "**AI " +
-            (t.kind === "chat" ? "回答" : "翻译") +
+            (t.kind === "chat"
+              ? tr("Answer", "回答")
+              : tr("Translation", "翻译")) +
             "**\n\n" +
             quoted(t.answer)
           : "",
-        t.thought ? "**我的想法**\n\n" + quoted(t.thought) : "",
+        t.thought
+          ? tr("**My thoughts**\n\n", "**我的想法**\n\n") + quoted(t.thought)
+          : "",
       ]
         .filter(Boolean)
         .join("\n\n"),
     )
     .join("\n\n---\n\n");
   return (
-    "## AI 精读 · " +
+    tr("## AI Reading · ", "## AI 精读 · ") +
     date +
     "\n\n" +
     ref(path) +
     " · " +
     coverage +
-    " · AI 整理，待核对\n\n" +
+    tr(" · AI draft for review\n\n", " · AI 整理，待核对\n\n") +
     summary.trim() +
-    (entries ? "\n\n### 本次摘录与讨论\n\n" + entries : "")
+    (entries
+      ? tr(
+          "\n\n### Excerpts and discussion\n\n",
+          "\n\n### 本次摘录与讨论\n\n",
+        ) + entries
+      : "")
   );
 }
 export function appendOnce(content: string, id: string, body: string) {

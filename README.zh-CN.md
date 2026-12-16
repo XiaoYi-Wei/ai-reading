@@ -1,12 +1,18 @@
 # AI Reading · AI 精读
 
-[English](README.md) · [Obsidian 社区主页](https://community.obsidian.md/plugins/ai-reading)
+[English](README.md) · **简体中文** &nbsp; | &nbsp; [Obsidian 社区主页](https://community.obsidian.md/plugins/ai-reading) · [下载](https://github.com/XiaoYi-Wei/ai-reading/releases/latest) · [反馈问题](https://github.com/XiaoYi-Wei/ai-reading/issues)
+
+在 Obsidian 里导入、阅读和整理 PDF 与 Markdown。每次阅读都会留下带原文链接的笔记，即使没有提问也能从上次的位置继续。离线即可使用文献库、摘录和自动记录。
+
+**社区版默认英文。** 在文献库或插件设置顶部点击「简体中文」，即可切换界面、试读示例、讨论提示词和新笔记的语言。点击「English」切回英文。切换语言会保留文献目录、阅读历史、模型和翻译目标。在「阅读与归档 → 目标语言」中单独设置译文语言。
+
+![中文文献库预览，使用六篇虚构文献](assets/library-zh-CN.png)
 
 ## 第一次使用
 
 首次启用后进入文献库，也可点左侧书本图标。无需先注册、配置模型或准备文件夹。
 
-1. **空库**可以点「创建试读示例」。插件会创建「文献库/PDF」和「文献库/笔记」，并在笔记目录放一篇标有虚构示例的 Markdown。只想建目录可以点「一键创建目录」。只启用插件不会创建这些目录。
+1. **空库**可以点「创建试读示例」。插件会按页面显示的路径补齐目录，并在笔记目录放一篇标有虚构示例的 Markdown。社区版初始目录为 `Reading Library/PDF` 和 `Reading Library/Notes`，中文安装包初始目录为 `文献库/PDF` 和 `文献库/笔记`。只想建目录可以点「一键创建目录」。只启用插件不会创建这些目录。
 2. **已有文献**可以点「使用已有目录」，填写相对当前库根目录的两条路径，点「保存并检查目录」。目录可以相同。只列出第一层文件，不递归扫描。修改路径不会迁移文件或断开原有阅读记录的关联。名为「个人记录」「日记」的目录和隐藏目录会被跳过。
 3. **直接阅读**可以拖入一份 PDF，确认复制后会自动补齐目录。选中一句话点「摘录」，打开「文献记录」查看结果。即使直接关闭原文，本次阅读也会留下记录。阅读笔记目录中的 Markdown 或关联笔记会在原文件中追加记录。对其他 Markdown 使用精读通常会生成独立笔记。
 
@@ -31,7 +37,7 @@ Obsidian 桌面插件，最低版本 1.11.4。每篇文献共享一份阅读记�
 
 ## 安装与设置
 
-1. 从 [GitHub Releases](https://github.com/XiaoYi-Wei/ai-reading/releases/latest) 下载 `ai-reading.zip`，解压到目标库的 `.obsidian/plugins/`。确认文件结构是 `.obsidian/plugins/ai-reading/main.js`、同级的 `styles.css` 和 `manifest.json`。也可单独下载这三个文件。升级请保留已有的 data.json。
+1. 在「设置 → 第三方插件 → 浏览」搜索 **AI Reading** 并安装。也可手动下载[中文默认包](https://github.com/XiaoYi-Wei/ai-reading/releases/latest/download/ai-reading-zh-CN.zip)或[英文默认包](https://github.com/XiaoYi-Wei/ai-reading/releases/latest/download/ai-reading.zip)，解压到目标库的 `.obsidian/plugins/`。确认文件结构是 `.obsidian/plugins/ai-reading/main.js`、同级的 `styles.css` 和 `manifest.json`。两种包共用同一个插件 ID，安装其中一个即可。升级请保留已有的 `data.json`，已保存的界面语言优先。
 2. 重启 Obsidian，在「设置 → 第三方插件」启用「AI Reading」。点击左侧书本图标，或打开命令面板搜索「AI Reading」。
 3. 在侧栏点「设置」，或运行「AI Reading：配置模型」。进入「模型与 API」，选择服务商，输入 API Key，点击「获取模型」或手动填写模型 ID。「测试连接」只发送一句测试文字，可能产生费用。点击「保存并启用」后，密钥保存在 Obsidian 密钥存储中，后续留空即可沿用。「切到离线」保留配置，「清除配置」需再次点击确认，仅清除当前服务商配置并停用模型。
 4. 支持 DeepSeek、OpenAI、通义千问、本地模型及其他兼容 Chat Completions 的接口。远程地址须为 HTTPS，本机 localhost 和 127.0.0.1 可用 HTTP。兼容服务需接受 stream=true。服务商若不提供模型列表，可直接输入模型 ID。

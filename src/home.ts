@@ -1,6 +1,6 @@
+import { tr, currentSkill, language, languageLabel } from "./i18n.ts";
 import { setIcon } from "obsidian";
 import { el, btn } from "./panel.ts";
-import { readingSkill } from "./skill.generated.ts";
 
 export type LibraryItem = {
   title: string;
@@ -21,6 +21,7 @@ export type LibraryItem = {
   };
 };
 export type LibraryActions = {
+  toggleLanguage?: () => void;
   read: (item: LibraryItem, resume: boolean) => void;
   note: (path: string) => void;
   settings: () => void;
@@ -34,7 +35,7 @@ export type LibraryActions = {
 const kind = (e: LibraryItem) =>
   e.pdfs.length ? "pdf" : e.online ? "link" : "note";
 const compare = (a: LibraryItem, b: LibraryItem) =>
-  a.title.localeCompare(b.title, "zh", { numeric: true });
+  a.title.localeCompare(b.title, language(), { numeric: true });
 export function filterItems(
   items: LibraryItem[],
   query: string,
@@ -170,10 +171,31 @@ export class Home {
     const top = el(wrap, "div", "arh-top");
     const mark = el(top, "div", "arh-mark");
     icon(mark, "book-open");
-    el(top, "h1", "", "文献库");
+    el(top, "h1", "", tr("Library", "文献库"));
     this.count = el(top, "span", "arh-count");
-    action(top, "settings-2", "设置", actions.settings, "arh-gear", true);
-    action(top, "plus", "导入文献", actions.pick, "arh-primary");
+    if (actions.toggleLanguage)
+      action(
+        top,
+        "languages",
+        languageLabel(),
+        actions.toggleLanguage,
+        "arh-language",
+      );
+    action(
+      top,
+      "settings-2",
+      tr("Settings", "设置"),
+      actions.settings,
+      "arh-gear",
+      true,
+    );
+    action(
+      top,
+      "plus",
+      tr("Import paper", "导入文献"),
+      actions.pick,
+      "arh-primary",
+    );
     this.state = el(wrap, "div", "arh-status");
     this.state.setAttribute("role", "status");
     this.welcome = el(wrap, "section", "arh-welcome");
@@ -182,9 +204,12 @@ export class Home {
     const finder = el(tools, "div", "arh-search");
     icon(finder, "search");
     const search = (this.search = el(finder, "input"));
-    search.placeholder = "搜索标题、领域、年份或 DOI";
+    search.placeholder = tr(
+      "Search by title, topic, year or DOI",
+      "搜索标题、领域、年份或 DOI",
+    );
     search.type = "search";
-    search.setAttribute("aria-label", "搜索文献");
+    search.setAttribute("aria-label", tr("Search library", "搜索文献"));
     search.oninput = () => {
       this.query = search.value;
       this.results();
@@ -220,7 +245,10 @@ export class Home {
       e.stopPropagation();
       const files = e.dataTransfer!.files;
       if (files.length !== 1 || !files[0].name.toLowerCase().endsWith(".pdf")) {
-        this.state.textContent = "请一次拖入一份 PDF。";
+        this.state.textContent = tr(
+          "Drop one PDF at a time.",
+          "请一次拖入一份 PDF。",
+        );
         return;
       }
       this.state.textContent = "";
@@ -270,21 +298,36 @@ export class Home {
       intro,
       "span",
       "",
-      info.error ? "目录需要调整" : info.missing ? "快速开始" : "目录已就绪",
+      info.error
+        ? tr("Check your folders", "目录需要调整")
+        : info.missing
+          ? tr("Quick start", "快速开始")
+          : tr("Folders ready", "目录已就绪"),
     );
-    el(box, "h2", "", info.error || "从第一篇文献开始");
+    el(
+      box,
+      "h2",
+      "",
+      info.error || tr("Start with your first paper", "从第一篇文献开始"),
+    );
     el(
       box,
       "p",
       "",
       info.error
-        ? "请调整目录，原文件会保留。"
-        : "拖入 PDF，或点击右上角「导入文献」。每次阅读都会保存一条笔记，即使没有提问。",
+        ? tr(
+            "Choose different folders. Your existing files will stay in place.",
+            "请调整目录，原文件会保留。",
+          )
+        : tr(
+            "Drop a PDF here or choose Import paper. Every session saves a note, even if you ask no questions.",
+            "拖入 PDF，或点击右上角「导入文献」。每次阅读都会保存一条笔记，即使没有提问。",
+          ),
     );
     const paths = el(box, "div", "arh-paths");
     for (const [label, path] of [
-      ["PDF 原文", info.pdfs],
-      ["阅读笔记", info.folder],
+      [tr("PDF files", "PDF 原文"), info.pdfs],
+      [tr("Reading notes", "阅读笔记"), info.folder],
     ]) {
       const row = el(paths, "div");
       el(row, "span", "", label);
@@ -310,19 +353,37 @@ export class Home {
       );
     };
     if (info.missing && !info.error)
-      run("一键创建目录", this.actions.prepare, true);
+      run(tr("Create folders", "一键创建目录"), this.actions.prepare, true);
     if (!info.error && !info.missing)
-      action(row, "file-plus", "导入 PDF", this.actions.pick, "arh-primary");
-    btn(row, "使用已有目录", this.actions.directories, "arh-text");
-    if (!info.error) run("创建试读示例", this.actions.sample);
+      action(
+        row,
+        "file-plus",
+        tr("Import PDF", "导入 PDF"),
+        this.actions.pick,
+        "arh-primary",
+      );
+    btn(
+      row,
+      tr("Use existing folders", "使用已有目录"),
+      this.actions.directories,
+      "arh-text",
+    );
+    if (!info.error)
+      run(tr("Try a sample", "创建试读示例"), this.actions.sample);
     if (!info.error)
       el(
         box,
         "small",
         "",
         info.missing
-          ? "导入或试读时也会自动建目录。试读会在笔记目录新增一篇 Markdown。"
-          : "试读会在笔记目录新增一篇 Markdown。",
+          ? tr(
+              "Importing or trying the sample creates missing folders. The sample adds one Markdown file to your notes folder.",
+              "导入或试读时也会自动建目录。试读会在笔记目录新增一篇 Markdown。",
+            )
+          : tr(
+              "The sample adds one Markdown file to your notes folder.",
+              "试读会在笔记目录新增一篇 Markdown。",
+            ),
       );
     const ai = el(box, "div", "arh-optional");
     icon(ai, info.online ? "sparkles" : "shield-check");
@@ -331,24 +392,40 @@ export class Home {
       "span",
       "",
       info.online
-        ? "模型已启用，请按文献保密要求使用翻译与讨论。"
-        : "离线可阅读、摘录和保存。需要翻译或讨论时再连接模型。",
+        ? tr(
+            "AI is enabled. Check confidentiality requirements before translating or discussing a paper.",
+            "模型已启用，请按文献保密要求使用翻译与讨论。",
+          )
+        : tr(
+            "Read, clip and save offline. Connect a model for translation or discussion.",
+            "离线可阅读、摘录和保存。需要翻译或讨论时再连接模型。",
+          ),
     );
     btn(
       ai,
-      info.online ? "模型设置" : "配置模型",
+      info.online
+        ? tr("Model settings", "模型设置")
+        : tr("Configure models", "配置模型"),
       this.actions.settings,
       "arh-text",
     );
     const details = el(box, "details");
-    el(details, "summary", "", "内置 Skill · 文献库与阅读记录");
-    for (const text of [readingSkill.setup, readingSkill.record])
+    el(
+      details,
+      "summary",
+      "",
+      tr(
+        "Built-in skill · Library and reading history",
+        "内置 Skill · 文献库与阅读记录",
+      ),
+    );
+    for (const text of [currentSkill().setup, currentSkill().record])
       el(details, "p", "", text);
   }
   update(items: LibraryItem[]) {
     const y = this.root.scrollTop;
     this.items = items;
-    this.count.textContent = items.length + " 条";
+    this.count.textContent = items.length + tr("", " 条");
     const recent = items
       .filter((e) => e.recent)
       .sort((a, b) => b.recent!.updated - a.recent!.updated)
@@ -356,10 +433,10 @@ export class Home {
     this.recent.replaceChildren();
     if (recent.length) {
       const row = el(this.recent, "div", "arh-section");
-      el(row, "h2", "", "继续阅读");
+      el(row, "h2", "", tr("Continue reading", "继续阅读"));
       btn(
         row,
-        "阅读历史 ›",
+        tr("Reading history ›", "阅读历史 ›"),
         () => {
           this.scope = "recent";
           this.sort = "read";
@@ -374,7 +451,7 @@ export class Home {
       recent.forEach((item, i) => {
         const r = item.recent!,
           b = btn(cards, "", () => this.actions.read(item, true), "arh-card");
-        b.title = "继续阅读 · " + item.title;
+        b.title = tr("Resume · ", "继续阅读 · ") + item.title;
         cover(b, i);
         const body = el(b, "span", "arh-card-body");
         el(body, "strong", "", item.title);
@@ -384,10 +461,19 @@ export class Home {
           "span",
           "",
           r.page
-            ? "第 " + r.page + " 页" + (r.pages ? " / " + r.pages + " 页" : "")
-            : "继续阅读",
+            ? tr("p. ", "第 ") +
+                r.page +
+                tr("", " 页") +
+                (r.pages ? " / " + r.pages + tr("", " 页") : "")
+            : tr("Continue reading", "继续阅读"),
         );
-        if (r.pending) el(meta, "span", "arh-pending", r.pending + " 条待整理");
+        if (r.pending)
+          el(
+            meta,
+            "span",
+            "arh-pending",
+            r.pending + tr(" to review", " 条待整理"),
+          );
         icon(meta, "arrow-up-right");
       });
     }
@@ -396,8 +482,11 @@ export class Home {
     this.bar.replaceChildren();
     options(
       this.bar,
-      "筛选领域",
-      [["", "全部领域"], ...topics.map((t) => [t, t] as [string, string])],
+      tr("Filter by topic", "筛选领域"),
+      [
+        ["", tr("All topics", "全部领域")],
+        ...topics.map((t) => [t, t] as [string, string]),
+      ],
       this.topic,
       (v) => {
         this.topic = v;
@@ -406,12 +495,12 @@ export class Home {
     );
     options(
       this.bar,
-      "排序",
+      tr("Sort", "排序"),
       [
-        ["edited", "最近更新"],
-        ["read", "最近阅读"],
-        ["title", "标题排序"],
-        ["year", "发表年份"],
+        ["edited", tr("Last updated", "最近更新")],
+        ["read", tr("Last read", "最近阅读")],
+        ["title", tr("Title", "标题排序")],
+        ["year", tr("Publication year", "发表年份")],
       ],
       this.sort,
       (v) => {
@@ -422,7 +511,7 @@ export class Home {
     action(
       this.bar,
       "refresh-cw",
-      "刷新文献库",
+      tr("Refresh library", "刷新文献库"),
       this.actions.refresh,
       "arh-refresh",
       true,
@@ -441,12 +530,12 @@ export class Home {
     this.tabs.replaceChildren();
     this.list.replaceChildren();
     for (const [scope, name] of [
-      ["", "全部"],
-      ["pdf", "本地 PDF"],
-      ["link", "在线链接"],
-      ["note", "仅笔记"],
-      ["recent", "读过的"],
-      ["pending", "待整理"],
+      ["", tr("All", "全部")],
+      ["pdf", tr("Local PDFs", "本地 PDF")],
+      ["link", tr("Online links", "在线链接")],
+      ["note", tr("Notes only", "仅笔记")],
+      ["recent", tr("Previously read", "读过的")],
+      ["pending", tr("To review", "待整理")],
     ]) {
       const b = btn(
         this.tabs,
@@ -459,7 +548,7 @@ export class Home {
       );
       b.setAttribute("aria-pressed", String(this.scope === scope));
     }
-    el(this.tabs, "span", "arh-total", items.length + " 条");
+    el(this.tabs, "span", "arh-total", items.length + tr("", " 条"));
     if (!items.length) {
       const box = el(this.list, "div", "arh-empty");
       icon(box, this.items.length ? "search-x" : "library");
@@ -467,23 +556,37 @@ export class Home {
         box,
         "strong",
         "",
-        this.items.length ? "没有符合条件的文献" : "导入第一篇文献",
+        this.items.length
+          ? tr("No matching papers", "没有符合条件的文献")
+          : tr("Import your first paper", "导入第一篇文献"),
       );
       if (this.items.length)
         btn(
           box,
-          "清除筛选",
+          tr("Clear filters", "清除筛选"),
           () => {
             this.search.value = this.topic = this.scope = this.query = "";
             this.update(this.items);
           },
           "arh-text",
         );
-      else btn(box, "选择 PDF 或拖入此处", this.actions.pick, "arh-text");
+      else
+        btn(
+          box,
+          tr("Choose a PDF or drop it here", "选择 PDF 或拖入此处"),
+          this.actions.pick,
+          "arh-text",
+        );
       return;
     }
     const header = el(this.list, "div", "arh-row arh-head");
-    for (const t of ["文献名称", "领域", "年份", "来源", ""])
+    for (const t of [
+      tr("Title", "文献名称"),
+      tr("Topic", "领域"),
+      tr("Year", "年份"),
+      tr("Source", "来源"),
+      "",
+    ])
       el(header, "span", "", t);
     for (const item of items) {
       const row = el(this.list, "div", "arh-row");
@@ -501,7 +604,12 @@ export class Home {
       const text = el(title, "span", "arh-name");
       el(text, "span", "", item.title);
       if (item.recent?.pending)
-        el(text, "small", "arh-pending", item.recent.pending + " 条待整理");
+        el(
+          text,
+          "small",
+          "arh-pending",
+          item.recent.pending + tr(" to review", " 条待整理"),
+        );
       const tags = el(row, "div", "arh-tags");
       for (const t of item.topics)
         el(tags, "span", t === "Robot" ? "robot" : t === "CV" ? "cv" : "", t);
@@ -514,16 +622,16 @@ export class Home {
         item.pdfs.length
           ? item.pdfs.length === 1
             ? "PDF"
-            : item.pdfs.length + " 份 PDF"
+            : item.pdfs.length + tr(" PDFs", " 份 PDF")
           : item.online
-            ? "在线链接"
-            : "仅笔记",
+            ? tr("Online links", "在线链接")
+            : tr("Notes only", "仅笔记"),
       );
       if (item.note)
         action(
           row,
           "notebook-text",
-          "查看笔记",
+          tr("View note", "查看笔记"),
           () => this.actions.note(item.note!),
           "arh-open",
           true,

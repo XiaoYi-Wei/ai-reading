@@ -1,3 +1,5 @@
+import {setLocale} from "../src/i18n.ts";
+setLocale("zh-CN");
 import {
   Panel,
   toolbar,

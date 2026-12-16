@@ -19,6 +19,23 @@
   padding: 0;
 }
 .air-row,
+.ars header,
+.arh .arh-top,
+.ars footer {
+  flex-wrap: wrap;
+}
+.arh .arh-top .arh-language {
+  margin-left: auto;
+  font-size: 13px;
+}
+.arh .arh-language + .arh-gear {
+  margin-left: 0;
+}
+.ars header button.ars-language {
+  border: 0;
+  color: var(--text-accent);
+}
+.air-row,
 .air-bubble {
   display: flex;
   align-items: center;

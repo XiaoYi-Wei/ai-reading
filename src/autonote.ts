@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import { randomUUID } from "node:crypto";
 import {
   ref,
@@ -44,15 +45,24 @@ function plain(s: string) {
 function detail(t: Turn, path: string) {
   const rows: string[] = [];
   if (t.quote)
-    rows.push("原文 " + ref(path, t.quote.page) + " · " + plain(t.quote.text));
-  if (t.kind === "chat") rows.push("我的问题 · " + plain(t.question));
+    rows.push(
+      tr("Source ", "原文 ") +
+        ref(path, t.quote.page) +
+        " · " +
+        plain(t.quote.text),
+    );
+  if (t.kind === "chat")
+    rows.push(tr("My question · ", "我的问题 · ") + plain(t.question));
   if (t.answer)
     rows.push(
-      (t.kind === "translation" ? "AI 翻译" : "AI 回答") +
+      (t.kind === "translation"
+        ? tr("AI translation", "AI 翻译")
+        : tr("AI answer", "AI 回答")) +
         " · " +
         plain(t.answer),
     );
-  if (t.thought) rows.push("我的想法 · " + plain(t.thought));
+  if (t.thought)
+    rows.push(tr("My thoughts · ", "我的想法 · ") + plain(t.thought));
   return rows.join("\n>\n> ");
 }
 export function sourceText(s: string) {
@@ -96,14 +106,20 @@ export class ReadingLog {
       (t) => this.initial.get(t) !== JSON.stringify([t.thought, t.keep]),
     );
     const checkpoint = page
-      ? (this.first !== page ? "起始 " + ref(path, this.first) + " · " : "") +
-        "停留在 " +
+      ? (this.first !== page
+          ? tr("Started at ", "起始 ") + ref(path, this.first) + " · "
+          : "") +
+        tr("Last location ", "停留在 ") +
         ref(path, page) +
-        (s.pages ? " / 共 " + s.pages + " 页" : "")
+        (s.pages ? tr(" of ", " / 共 ") + s.pages + tr("", " 页") : "")
       : s.target === path
-        ? "浏览文献笔记"
-        : "阅读 " + ref(path);
-    const lines = ["### 阅读笔记 · " + stamp(this.started), "", checkpoint];
+        ? tr("Viewed the reading note", "浏览文献笔记")
+        : tr("Read ", "阅读 ") + ref(path);
+    const lines = [
+      tr("### Reading notes · ", "### 阅读笔记 · ") + stamp(this.started),
+      "",
+      checkpoint,
+    ];
     const excerpt =
       page &&
       doc
@@ -113,13 +129,21 @@ export class ReadingLog {
     if (excerpt && !current.length)
       lines.push(
         "",
-        "> [!quote]- 停留页原文节选",
+        tr(
+          "> [!quote]- Excerpt at the last reading position",
+          "> [!quote]- 停留页原文节选",
+        ),
         "> " + plain(excerpt.slice(0, 240)) + (excerpt.length > 240 ? "…" : ""),
       );
     if (current.length) {
       lines.push(
         "",
-        "> [!note]- 本次摘录、划译与讨论 · " + current.length + " 条",
+        tr(
+          "> [!note]- Excerpts, translations and discussion · ",
+          "> [!note]- 本次摘录、划译与讨论 · ",
+        ) +
+          current.length +
+          tr("", " 条"),
         "> " + current.map((t) => detail(t, path)).join("\n>\n> ---\n>\n> "),
       );
     }
@@ -142,8 +166,11 @@ export class ReadingLog {
       dest = stem + ".md";
       let ordinal = 1;
       while (dest === p.path || this.store.exists(dest)) {
-        dest = stem + " (文献 " + ++ordinal + ").md";
-        if (ordinal > 999) throw Error("找不到可用的笔记文件名。");
+        dest = stem + tr(" (paper ", " (文献 ") + ++ordinal + ").md";
+        if (ordinal > 999)
+          throw Error(
+            tr("No available note filename found.", "找不到可用的笔记文件名。"),
+          );
       }
     }
     if (dest === this.file && body === this.last && this.store.exists(dest))
@@ -175,7 +202,12 @@ export class ReadingLog {
     };
     if (s.target) {
       if (!this.store.exists(dest))
-        throw Error("已关联的笔记找不到，请重新关联。");
+        throw Error(
+          tr(
+            "The linked note is missing. Please link it again.",
+            "已关联的笔记找不到，请重新关联。",
+          ),
+        );
       await this.store.update(dest, change);
     } else {
       let initial = header(title, p.path);
@@ -190,7 +222,10 @@ export class ReadingLog {
         )?.[1];
       if (abstract && abstract.trim().length >= 30)
         initial +=
-          "\n## 原文摘要节选\n\n> " +
+          tr(
+            "\n## Excerpt from the abstract\n\n> ",
+            "\n## 原文摘要节选\n\n> ",
+          ) +
           plain(abstract.slice(0, 600)) +
           (abstract.length > 600 ? "…" : "") +
           "\n";

@@ -4,13 +4,17 @@ import { zipSync } from "fflate";
 
 const dir = "dist/ai-reading";
 await mkdir(dir, { recursive: true });
-await build({
+const plugin = {
   entryPoints: ["src/main.ts"],
   bundle: true,
   platform: "node",
   format: "cjs",
   target: "es2022",
   external: ["obsidian"],
+};
+await build({
+  ...plugin,
+  define: { __DEFAULT_LANGUAGE__: JSON.stringify("en") },
   outfile: dir + "/main.js",
 });
 const files = {};
@@ -20,6 +24,15 @@ for (const name of ["manifest.json", "styles.css", "main.js"]) {
 }
 await copyFile(dir + "/main.js", "main.js");
 await writeFile("dist/ai-reading.zip", zipSync(files));
+const chinese = await build({
+  ...plugin,
+  define: { __DEFAULT_LANGUAGE__: JSON.stringify("zh-CN") },
+  write: false,
+});
+await writeFile(
+  "dist/ai-reading-zh-CN.zip",
+  zipSync({ ...files, "ai-reading/main.js": chinese.outputFiles[0].contents }),
+);
 const demo = await build({
   entryPoints: ["demo/index.ts"],
   bundle: true,

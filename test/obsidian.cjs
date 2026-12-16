@@ -87,6 +87,15 @@ module.exports = async function (req, app) {
     contentEl: document.createElement("div"),
     registerEvent() {},
   });
+  owner.app = {
+    ...library.app,
+    workspace: {
+      getLeavesOfType: (type) =>
+        type === "ai-reading-home" ? [{ view: library }] : [],
+    },
+  };
+  owner.addCommand = () => {};
+  owner.removeCommand = () => {};
   await library.onOpen();
   const button = (name) =>
     Array.from(library.contentEl.querySelectorAll("button")).find(
@@ -95,6 +104,13 @@ module.exports = async function (req, app) {
   assert.equal(owner.skill.name, "reading-library");
   assert.equal(dirs.size, 0);
   assert.equal(owner.data.settings.profiles.length, 0);
+  assert.equal(owner.data.settings.locale, "en");
+  assert.match(library.contentEl.textContent, /Read, clip and save offline/);
+  const folders = owner.data.settings.folder;
+  await button("简体中文").onclick();
+  assert.equal(owner.data.settings.locale, "zh-CN");
+  assert.equal(owner.data.settings.folder, folders);
+  assert.equal(owner.data.settings.lang, "English");
   assert.match(library.contentEl.textContent, /离线可阅读/);
   await button("一键创建目录").onclick();
   assert.equal(dirs.size, 3);
@@ -153,5 +169,15 @@ module.exports = async function (req, app) {
     settings.contentEl.innerText || settings.contentEl.textContent,
     /保存并启用/,
   );
-  return "Obsidian runtime: empty vault / setup / offline sample / PDF.js / autosave / reread / settings OK (memory only)";
+  await settings.contentEl.querySelector(".ars-language").onclick();
+  settings.render();
+  assert.match(settings.contentEl.textContent, /Save and enable/);
+  for (let page = 0; page < 4; page++) {
+    settings.render(page);
+    assert.doesNotMatch(
+      settings.contentEl.querySelector("section").textContent,
+      /[\u4e00-\u9fff]/,
+    );
+  }
+  return "Obsidian runtime: language switching / empty vault / setup / offline sample / PDF.js / autosave / reread / settings OK (memory only)";
 };

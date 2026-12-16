@@ -10,7 +10,7 @@ module.exports = async function (req) {
   const { Models, selected } = new Function(
     "require",
     "module",
-    code + "\nreturn {Models,selected}",
+    code + '\nsetLocale("zh-CN");return {Models,selected}',
   )(stub, {});
   const secrets = new Map(),
     s = {

@@ -1,13 +1,15 @@
+import {setLocale} from "../src/i18n.ts";
+setLocale("zh-CN");
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  defaults,
   planFolders,
   prepareLibrary,
   libraryPath,
 } from "../src/library.ts";
 import { readingSkill } from "../src/skill.generated.ts";
 import { discussion, translation, summarize } from "../src/core.ts";
+const defaults=readingSkill.paths;
 function mock() {
   const dirs = new Set(),
     files = new Set(),

@@ -1,4 +1,12 @@
 import {
+  tr,
+  language,
+  initialLocale,
+  nextLocale,
+  setLocale,
+  currentSkill,
+} from "./i18n.ts";
+import {
   App,
   FileView,
   ItemView,
@@ -30,20 +38,20 @@ import { Home, type LibraryItem } from "./home.ts";
 import { ReadingLog, sourceText } from "./autonote.ts";
 import {
   allowed,
-  defaults,
   ensureFolders,
   libraryPath,
   planFolders,
   prepareLibrary,
 } from "./library.ts";
-import { readingSkill } from "./skill.generated.ts";
+
 const HOME = "ai-reading-home";
 const VIEW = "ai-reading-panel";
-const empty = (): Options => ({
+const empty = (locale = initialLocale): Options => ({
+  locale,
   profiles: [],
   defaults: { chat: "", translate: "", note: "" },
-  lang: "简体中文",
-  ...defaults,
+  lang: locale === "zh-CN" ? "简体中文" : "English",
+  ...currentSkill(locale).paths,
 });
 const hash = (data: string | ArrayBuffer) =>
   createHash("sha256")
@@ -110,9 +118,9 @@ function entry(app: App, note: TFile): Entry {
   }
   const search = [
     note.basename,
-    fm.Year,
-    fm.领域,
-    fm.DOI,
+    fm.Year ?? fm.year,
+    fm.领域 ?? fm.topics,
+    fm.DOI ?? fm.doi,
     fm.arXiv,
     ...pdfs.map((f) => f.basename),
   ]
@@ -138,7 +146,7 @@ function catalog(app: App, settings: Options) {
         ),
     )
     .map((f) => entry(app, f))
-    .sort((a, b) => a.note.basename.localeCompare(b.note.basename, "zh"));
+    .sort((a, b) => a.note.basename.localeCompare(b.note.basename, language()));
 }
 
 class Dialog extends Modal {
@@ -149,7 +157,7 @@ class Dialog extends Modal {
   }
   action(name: string, fn: () => Promise<unknown>) {
     const row = el(this.contentEl, "div", "air-row");
-    btn(row, "取消", () => this.close());
+    btn(row, tr("Cancel", "取消"), () => this.close());
     const b = btn(
       row,
       name,
@@ -180,19 +188,19 @@ class LibraryView extends ItemView {
     return HOME;
   }
   getDisplayText() {
-    return "AI 精读 · 文献库";
+    return tr("AI Reading · Library", "AI 精读 · 文献库");
   }
   getIcon() {
     return "library";
   }
   async onOpen() {
-    const o = this.owner,
-      w = this.app.workspace;
+    const w = this.app.workspace;
     this.home = new Home(this.contentEl, {
-      settings: () => o.configure(),
-      directories: () => o.configure(2),
+      toggleLanguage: () => this.owner.toggleLanguage(),
+      settings: () => this.owner.configure(),
+      directories: () => this.owner.configure(2),
       prepare: async () => {
-        await prepareLibrary(this.app.vault, o.data.settings);
+        await prepareLibrary(this.app.vault, this.owner.data.settings);
         this.refresh();
       },
       sample: async () => this.sample(),
@@ -214,14 +222,29 @@ class LibraryView extends ItemView {
     );
     this.refresh();
   }
+  localize() {
+    const old = this.home;
+    if (!old) return;
+    const home = (this.home = new Home(this.contentEl, old.actions));
+    home.search.value = home.query = old.query;
+    home.scope = old.scope;
+    home.topic = old.topic;
+    home.sort = old.sort;
+    this.refresh();
+  }
   async sample() {
     const { vault } = this.app,
       s = this.owner.data.settings;
     const { folder } = await prepareLibrary(vault, s);
-    const path = folder + "/AI 精读试读示例.md";
+    const path = folder + tr("/AI Reading sample.md", "/AI 精读试读示例.md");
     if (vault.getAbstractFileByPath(path))
-      throw Error("示例已存在，请从文献库打开。");
-    const file = await vault.create(path, readingSkill.sample + "\n");
+      throw Error(
+        tr(
+          "The sample already exists. Open it from your library.",
+          "示例已存在，请从文献库打开。",
+        ),
+      );
+    const file = await vault.create(path, currentSkill().sample + "\n");
     this.refresh();
     await (await this.owner.show()).read(file, true);
   }
@@ -255,7 +278,13 @@ class LibraryView extends ItemView {
   }
   async note(path: string) {
     const file = this.app.vault.getFileByPath(path);
-    if (!valid(file)) throw Error("文献已移动，请刷新列表。");
+    if (!valid(file))
+      throw Error(
+        tr(
+          "This paper has moved. Refresh the library.",
+          "文献已移动，请刷新列表。",
+        ),
+      );
     const existing = this.owner.sourceView(path);
     if (existing) await this.app.workspace.revealLeaf(existing.leaf);
     else await this.app.workspace.getLeaf("tab").openFile(file);
@@ -268,11 +297,22 @@ class LibraryView extends ItemView {
           ? item.path
           : item.pdfs[0] || item.path;
     const source = this.app.vault.getFileByPath(path);
-    if (!valid(source)) throw Error("原文已移动，请刷新列表。");
+    if (!valid(source))
+      throw Error(
+        tr(
+          "The source has moved. Refresh the library.",
+          "原文已移动，请刷新列表。",
+        ),
+      );
     const r = await this.owner.show();
     if (r.panel.paper?.path === path && source.extension === "pdf") {
       if (r.panel.busy || r.loading) {
-        new Notice("请先完成或停止当前处理。");
+        new Notice(
+          tr(
+            "Finish or stop the current task first.",
+            "请先完成或停止当前处理。",
+          ),
+        );
         return;
       }
       await r.beginLog(r.panel.paper);
@@ -293,7 +333,7 @@ class LibraryView extends ItemView {
     const entries: LibraryItem[] = all.map((item) => {
       const f = item.note,
         fm = app.metadataCache.getFileCache(f)?.frontmatter || {};
-      const topics = [fm.领域]
+      const topics = [fm.领域 ?? fm.topics]
         .flat()
         .filter((t) => typeof t === "string" && t.trim());
       return {
@@ -302,7 +342,7 @@ class LibraryView extends ItemView {
         note: f.path,
         pdfs: item.pdfs.map((p) => p.path),
         online: item.online,
-        year: String(fm.Year || "").match(/\d{4}/)?.[0] || "",
+        year: String(fm.Year ?? fm.year ?? "").match(/\d{4}/)?.[0] || "",
         topics,
         search: item.search,
         edited: f.stat.mtime,
@@ -384,7 +424,7 @@ class SettingsPage extends ItemView {
     return SETTINGS_VIEW;
   }
   getDisplayText() {
-    return "AI 精读设置";
+    return tr("AI Reading settings", "AI 精读设置");
   }
   getIcon() {
     return "settings-2";
@@ -409,6 +449,7 @@ class Settings extends PluginSettingTab {
   }
   hide() {
     this.form?.dispose();
+    this.form = undefined;
   }
 }
 type PdfApi = {
@@ -459,7 +500,11 @@ async function extract(bytes: ArrayBuffer) {
 }
 
 export default class Reader extends Plugin {
-  readonly skill = readingSkill;
+  get skill() {
+    return currentSkill();
+  }
+  private ribbon?: HTMLElement;
+  private preferences?: Settings;
   firstUse = false;
   data: Store = { settings: empty(), records: {} };
   timer?: number;
@@ -473,46 +518,19 @@ export default class Reader extends Plugin {
       this.data = {
         ...loaded,
         records: loaded.records ?? {},
-        settings: { ...empty(), ...loaded.settings },
+        settings: { ...empty(loaded.settings?.locale), ...loaded.settings },
       };
+    setLocale(this.data.settings.locale);
     this.registerView(VIEW, (l) => new ReadingView(l, this));
     this.registerView(HOME, (l) => new LibraryView(l, this));
     this.registerView(SETTINGS_VIEW, (l) => new SettingsPage(l, this));
-    this.addSettingTab(new Settings(this));
-    this.addRibbonIcon("book-open-check", "AI 精读 · 文献库", () =>
-      this.browse(),
+    this.addSettingTab((this.preferences = new Settings(this)));
+    this.ribbon = this.addRibbonIcon(
+      "book-open-check",
+      tr("AI Reading · Library", "AI 精读 · 文献库"),
+      () => this.browse(),
     );
-    this.addCommand({
-      id: "catalog",
-      name: "打开文献库",
-      callback: () => this.browse(),
-    });
-    this.addCommand({
-      id: "start",
-      name: "阅读当前文献",
-      callback: () => this.start(),
-    });
-    this.addCommand({
-      id: "import",
-      name: "导入 PDF 并阅读",
-      callback: () =>
-        attempt(async () => {
-          (await this.show()).pick();
-        }),
-    });
-    this.addCommand({
-      id: "resume",
-      name: "继续上次阅读",
-      callback: () =>
-        attempt(async () => {
-          (await this.show()).resume();
-        }),
-    });
-    this.addCommand({
-      id: "configure",
-      name: "配置模型",
-      callback: () => this.configure(),
-    });
+    this.registerCommands();
     this.registerEvent(
       this.app.workspace.on("file-open", (f) => {
         const reader = this.view();
@@ -560,7 +578,7 @@ export default class Reader extends Plugin {
         if (f instanceof TFile && valid(f))
           m.addItem((item) =>
             item
-              .setTitle("用 AI 精读")
+              .setTitle(tr("Read with AI", "用 AI 精读"))
               .setIcon("book-open-check")
               .onClick(() => this.start(f)),
           );
@@ -604,7 +622,12 @@ export default class Reader extends Plugin {
       const text = selection.toString().trim();
       if (!text) return;
       if (text.length > 12000) {
-        new Notice("请选取不超过 12000 字符的段落。");
+        new Notice(
+          tr(
+            "Select up to 12,000 characters.",
+            "请选取不超过 12000 字符的段落。",
+          ),
+        );
         return;
       }
       const range = selection.getRangeAt(0);
@@ -708,7 +731,7 @@ export default class Reader extends Plugin {
     let leaf = w.getLeavesOfType(VIEW)[0];
     if (!leaf) {
       leaf = w.getRightLeaf(false)!;
-      if (!leaf) throw Error("无法打开侧栏");
+      if (!leaf) throw Error(tr("Cannot open the sidebar", "无法打开侧栏"));
       await leaf.setViewState({ type: VIEW, active: true });
     }
     await w.revealLeaf(leaf);
@@ -757,6 +780,76 @@ export default class Reader extends Plugin {
       if (page !== undefined && leaf.view instanceof SettingsPage)
         leaf.view.form?.render(page);
     });
+  }
+  private registerCommands() {
+    this.addCommand({
+      id: "catalog",
+      name: tr("Open library", "打开文献库"),
+      callback: () => this.browse(),
+    });
+    this.addCommand({
+      id: "start",
+      name: tr("Read current paper", "阅读当前文献"),
+      callback: () => this.start(),
+    });
+    this.addCommand({
+      id: "import",
+      name: tr("Import and read PDF", "导入 PDF 并阅读"),
+      callback: () =>
+        attempt(async () => {
+          (await this.show()).pick();
+        }),
+    });
+    this.addCommand({
+      id: "resume",
+      name: tr("Resume reading", "继续上次阅读"),
+      callback: () =>
+        attempt(async () => {
+          (await this.show()).resume();
+        }),
+    });
+    this.addCommand({
+      id: "configure",
+      name: tr("Configure models", "配置模型"),
+      callback: () => this.configure(),
+    });
+  }
+  toggleLanguage() {
+    const ws = this.app.workspace,
+      panel = this.view()?.panel;
+    const forms = [
+      this.preferences?.form,
+      ...ws
+        .getLeavesOfType(SETTINGS_VIEW)
+        .map((l) => (l.view instanceof SettingsPage ? l.view.form : undefined)),
+    ].filter((f): f is Models => !!f && f.contentEl.isConnected);
+    if (panel?.busy || forms.some((f) => f.dirty)) {
+      new Notice(
+        tr(
+          "Save pending settings and finish active tasks before switching languages.",
+          "请先保存设置并完成当前任务，再切换语言。",
+        ),
+      );
+      return;
+    }
+    setLocale((this.data.settings.locale = nextLocale()));
+    this.ribbon?.setAttribute(
+      "aria-label",
+      tr("AI Reading · Library", "AI 精读 · 文献库"),
+    );
+    for (const id of ["catalog", "start", "import", "resume", "configure"])
+      this.removeCommand(id);
+    this.registerCommands();
+    this.bubble?.remove();
+    if (panel) {
+      panel.message = "";
+      if (panel.paper) panel.paper.noteStatus = undefined;
+      panel.draw();
+    }
+    for (const leaf of ws.getLeavesOfType(HOME))
+      if (leaf.view instanceof LibraryView) leaf.view.localize();
+    for (const form of forms) form.render();
+    attempt(() => this.flush());
   }
   refresh() {
     this.persist();
@@ -813,7 +906,8 @@ class ReadingView extends ItemView {
     const store = {
       exists: (path: string) => !!v.getAbstractFileByPath(path),
       create: async (path: string, body: string) => {
-        if (!allowed(path)) throw Error("请检查文献目录。");
+        if (!allowed(path))
+          throw Error(tr("Check your library folder.", "请检查文献目录。"));
         await this.ensure(folderPath(folder));
         await v.create(path, body);
       },
@@ -826,7 +920,7 @@ class ReadingView extends ItemView {
           f.basename === "论文" ||
           (path === p.path && !trustedNote)
         )
-          throw Error("请检查关联笔记。");
+          throw Error(tr("Check the linked note.", "请检查关联笔记。"));
         await v.process(f, change);
       },
     };
@@ -843,7 +937,7 @@ class ReadingView extends ItemView {
         void this.beginLog(p);
       return;
     }
-    p.noteStatus = "正在保存阅读笔记…";
+    p.noteStatus = tr("Saving reading notes…", "正在保存阅读笔记…");
     window.clearTimeout(this.noteTimer);
     this.noteTimer = window.setTimeout(() => void this.checkpoint(), 450);
   }
@@ -864,10 +958,13 @@ class ReadingView extends ItemView {
         await this.owner.flush();
         if (this.panel?.paper === p) this.panel.draw();
       }
-      show("✓ 阅读笔记已自动保存");
+      show(tr("✓ Reading notes saved", "✓ 阅读笔记已自动保存"));
     } catch (e) {
-      show("保存失败 · 点击重试");
-      warn("阅读笔记未保存：" + (e instanceof Error ? e.message : String(e)));
+      show(tr("Save failed · Retry", "保存失败 · 点击重试"));
+      warn(
+        tr("Could not save reading notes. ", "阅读笔记未保存：") +
+          (e instanceof Error ? e.message : String(e)),
+      );
     }
   }
   async endLog() {
@@ -886,7 +983,7 @@ class ReadingView extends ItemView {
     return VIEW;
   }
   getDisplayText() {
-    return "AI 精读";
+    return tr("AI Reading", "AI 精读");
   }
   getIcon() {
     return "book-open-check";
@@ -923,10 +1020,20 @@ class ReadingView extends ItemView {
         }),
       ask: (p, signal) => {
         if (p.provider && p.secret && p.secret !== keyId(p.provider, p.base))
-          throw Error("接口地址已改变，请重新配置密钥。");
+          throw Error(
+            tr(
+              "The API URL changed. Enter your key again.",
+              "接口地址已改变，请重新配置密钥。",
+            ),
+          );
         const key = p.secret ? this.app.secretStorage.getSecret(p.secret) : "";
         if (p.secret && !key)
-          throw Error("找不到模型密钥，请在设置中重新选择。");
+          throw Error(
+            tr(
+              "Key not found. Select it again in settings.",
+              "找不到模型密钥，请在设置中重新选择。",
+            ),
+          );
         return (m, f) =>
           complete(
             {
@@ -957,7 +1064,7 @@ class ReadingView extends ItemView {
     else await this.app.workspace.getLeaf("tab").openFile(file);
   }
   library() {
-    const dialog = new Dialog(this.app, "最近阅读"),
+    const dialog = new Dialog(this.app, tr("Last read", "最近阅读")),
       box = dialog.contentEl;
     const records = Object.values(this.owner.data.records).sort(
       (a, b) => (b.updated || 0) - (a.updated || 0),
@@ -967,15 +1074,18 @@ class ReadingView extends ItemView {
         box,
         "p",
         "air-muted",
-        "还没有阅读记录，导入文献或打开库内原文即可开始。",
+        tr(
+          "No history yet. Import a paper or open a source file in this vault.",
+          "还没有阅读记录，导入文献或打开库内原文即可开始。",
+        ),
       );
     for (const r of records) {
       const f = this.app.vault.getFileByPath(r.path);
       const count = r.turns.filter((t) => t.keep && !t.saved).length;
       const status = [
-        r.page ? "第 " + r.page + " 页" : "",
-        count ? count + " 条待整理" : "",
-        r.target ? "已关联笔记" : "阅读中",
+        r.page ? tr("p. ", "第 ") + r.page + tr("", " 页") : "",
+        count ? count + tr(" to review", " 条待整理") : "",
+        r.target ? tr("Note linked", "已关联笔记") : tr("Reading", "阅读中"),
       ]
         .filter(Boolean)
         .join(" · ");
@@ -984,7 +1094,9 @@ class ReadingView extends ItemView {
         .setDesc(status)
         .addButton((b) =>
           b
-            .setButtonText(f ? "继续" : "原文缺失")
+            .setButtonText(
+              f ? tr("Resume", "继续") : tr("Source missing", "原文缺失"),
+            )
             .setDisabled(!f)
             .onClick(() => {
               if (f) {
@@ -1000,14 +1112,15 @@ class ReadingView extends ItemView {
     const d = this.owner.data,
       f = this.app.vault.getFileByPath(d.records[d.last || ""]?.path || "");
     if (f) attempt(() => this.read(f, true));
-    else new Notice("没有可恢复的文献。");
+    else new Notice(tr("No papers to resume.", "没有可恢复的文献。"));
   }
   async openSource(page?: number, resume = false) {
     const p = this.panel.paper!,
       v = this.owner.sourceView(p.path),
       w = this.app.workspace;
     const source = this.app.vault.getFileByPath(p.path);
-    if (!source) throw Error("原文已移动或删除。");
+    if (!source)
+      throw Error(tr("The source was moved or deleted.", "原文已移动或删除。"));
     const session = p.session as RecordData;
     const at = page || (resume ? session.page : undefined),
       top = resume ? session.line : undefined;
@@ -1044,7 +1157,7 @@ class ReadingView extends ItemView {
       bytes = await file.arrayBuffer(),
       id = hash(bytes);
     if (!new TextDecoder().decode(bytes.slice(0, 1024)).includes("%PDF-"))
-      throw Error("请选择有效 PDF。");
+      throw Error(tr("Choose a valid PDF.", "请选择有效 PDF。"));
     const sources = new Set([
       ...scopedFiles(this.app, this.owner.data.settings.pdfs),
       ...this.catalog().flatMap((item) => item.pdfs),
@@ -1053,12 +1166,17 @@ class ReadingView extends ItemView {
       if (f.extension.toLowerCase() !== "pdf" || f.stat.size !== file.size)
         continue;
       if (hash(await vault.readBinary(f)) === id) {
-        new Notice("库中已有相同 PDF，直接打开。");
+        new Notice(
+          tr(
+            "This PDF is already in the vault. Opening the existing file.",
+            "库中已有相同 PDF，直接打开。",
+          ),
+        );
         await this.read(f, true);
         return;
       }
     }
-    const dialog = new Dialog(this.app, "导入文献"),
+    const dialog = new Dialog(this.app, tr("Import paper", "导入文献")),
       folder = libraryPath(this.owner.data.settings.pdfs),
       notes = libraryPath(this.owner.data.settings.folder);
     el(
@@ -1072,26 +1190,42 @@ class ReadingView extends ItemView {
         dialog.contentEl,
         "p",
         "",
-        "此文件大于 30 MB，建议优先保留稳定来源链接。继续将复制完整 PDF 到当前库。",
+        tr(
+          "This file exceeds 30 MB. Consider keeping a stable source link. Continuing copies the full PDF to this vault.",
+          "此文件大于 30 MB，建议优先保留稳定来源链接。继续将复制完整 PDF 到当前库。",
+        ),
       );
     let name = safeTitle(file.name.replace(/\.pdf$/i, ""));
-    new Setting(dialog.contentEl).setName("原文文件名").addText((t) =>
-      t.setValue(name).onChange((v) => {
-        name = v;
-      }),
-    );
+    new Setting(dialog.contentEl)
+      .setName(tr("Source filename", "原文文件名"))
+      .addText((t) =>
+        t.setValue(name).onChange((v) => {
+          name = v;
+        }),
+      );
     el(
       dialog.contentEl,
       "p",
       "air-muted",
-      "复制一份到库内。笔记保存到「" +
+      tr(
+        "Copy this file into the vault. Notes will be saved in “",
+        "复制一份到库内。笔记保存到「",
+      ) +
         notes +
-        "」。缺少的目录会自动创建，无需配置模型。",
+        tr(
+          "”. Missing folders are created automatically. No model required.",
+          "」。缺少的目录会自动创建，无需配置模型。",
+        ),
     );
-    dialog.action("导入并阅读", async () => {
+    dialog.action(tr("Import and read", "导入并阅读"), async () => {
       const path = folder + "/" + safeTitle(name) + ".pdf";
       if (vault.getAbstractFileByPath(path))
-        throw Error("已有同名但内容不同的文件，请核对版本并改名。");
+        throw Error(
+          tr(
+            "A different file has the same name. Check the version and rename it.",
+            "已有同名但内容不同的文件，请核对版本并改名。",
+          ),
+        );
       await prepareLibrary(vault, { folder: notes, pdfs: folder });
       const f = await vault.createBinary(path, bytes);
       await this.read(f, true);
@@ -1101,7 +1235,12 @@ class ReadingView extends ItemView {
   async read(file: TFile, resume = false, target?: string) {
     if (!valid(file)) return;
     if (this.loading || this.panel.busy) {
-      new Notice("请先完成或停止当前处理。");
+      new Notice(
+        tr(
+          "Finish or stop the current task first.",
+          "请先完成或停止当前处理。",
+        ),
+      );
       return;
     }
     this.loading = true;
@@ -1117,10 +1256,13 @@ class ReadingView extends ItemView {
           Object.values(d.records).some((r) => r.target === file.path);
         const noteTarget = linked ? file.path : undefined;
         if (pdfs.length > 1) {
-          const dialog = new Dialog(this.app, "选择原文 · " + file.basename);
+          const dialog = new Dialog(
+            this.app,
+            tr("Choose source · ", "选择原文 · ") + file.basename,
+          );
           for (const f of pdfs)
             new Setting(dialog.contentEl).setName(f.basename).addButton((b) =>
-              b.setButtonText("阅读").onClick(() => {
+              b.setButtonText(tr("Read", "阅读")).onClick(() => {
                 dialog.close();
                 attempt(() => this.read(f, true, noteTarget));
               }),
@@ -1138,7 +1280,7 @@ class ReadingView extends ItemView {
           resume = true;
         }
       }
-      this.panel.status("正在本地读取 " + file.name);
+      this.panel.status(tr("Reading locally · ", "正在本地读取 ") + file.name);
       const pdf = file.extension.toLowerCase() === "pdf";
       const data = pdf
         ? await v.readBinary(file)
@@ -1172,15 +1314,20 @@ class ReadingView extends ItemView {
         );
         if (candidates.length === 1) target = candidates[0].note.path;
         if (candidates.length > 1) {
-          const dialog = new Dialog(this.app, "选择要保存的文献笔记");
+          const dialog = new Dialog(
+            this.app,
+            tr("Choose a note to save to", "选择要保存的文献笔记"),
+          );
           for (const item of candidates)
             new Setting(dialog.contentEl)
               .setName(item.note.basename)
               .addButton((b) =>
-                b.setButtonText("保存到此笔记").onClick(() => {
-                  dialog.close();
-                  attempt(() => this.read(file, true, item.note.path));
-                }),
+                b
+                  .setButtonText(tr("Save to this note", "保存到此笔记"))
+                  .onClick(() => {
+                    dialog.close();
+                    attempt(() => this.read(file, true, item.note.path));
+                  }),
               );
           dialog.open();
           return;
@@ -1198,9 +1345,15 @@ class ReadingView extends ItemView {
         title: file.basename,
         session,
         doc,
-        coverage: pdf
-          ? "可读 " + readable + " / " + pages.length + " 页"
-          : "Markdown · " + doc.length + " 段",
+        get coverage() {
+          return pdf
+            ? tr("Readable · ", "可读 ") +
+                readable +
+                " / " +
+                pages.length +
+                tr(" pages", " 页")
+            : "Markdown · " + doc.length + tr(" sections", " 段");
+        },
       };
       this.panel.bind(paper);
       await this.beginLog(paper);
@@ -1208,7 +1361,7 @@ class ReadingView extends ItemView {
       if (resume || !source) await this.openSource(undefined, true);
       else await this.app.workspace.revealLeaf(source.leaf);
     } catch (e) {
-      this.panel.status("读取失败");
+      this.panel.status(tr("Could not read the file", "读取失败"));
       throw e;
     } finally {
       this.loading = false;
@@ -1221,7 +1374,9 @@ class ReadingView extends ItemView {
       folder = folderPath(this.owner.data.settings.folder);
     const dialog = new Dialog(
         this.app,
-        text ? "整理文献 · 确认写入" : "关联文献记录",
+        text
+          ? tr("Review before saving", "整理文献 · 确认写入")
+          : tr("Link a reading note", "关联文献记录"),
       ),
       box = dialog.contentEl;
     el(box, "p", "air-muted", p.path + " · " + p.coverage);
@@ -1233,7 +1388,12 @@ class ReadingView extends ItemView {
     if (linked && linked.path !== p.path && !list.includes(linked))
       list.unshift(linked);
     const select = el(box, "select", "air-wide");
-    el(select, "option", "", "＋ 新建文献笔记").value = "";
+    el(
+      select,
+      "option",
+      "",
+      tr("＋ New reading note", "＋ 新建文献笔记"),
+    ).value = "";
     for (const f of list) el(select, "option", "", f.path).value = f.path;
     select.value = existing;
     const title = el(box, "input", "air-wide");
@@ -1244,39 +1404,67 @@ class ReadingView extends ItemView {
       existing = select.value;
       title.hidden = !!existing;
       info.textContent = existing
-        ? "只在末尾追加，保留已有内容。请确认原文一致。"
-        : "写入 " + folder + "，请先核对是否已有同篇笔记。";
+        ? tr(
+            "This will append to the note and keep existing text. Check that the sources match.",
+            "只在末尾追加，保留已有内容。请确认原文一致。",
+          )
+        : tr("Save in ", "写入 ") +
+          folder +
+          tr(
+            ". Check for an existing note for this paper first.",
+            "，请先核对是否已有同篇笔记。",
+          );
     };
     select.onchange = sync;
     sync();
     const body = el(box, "textarea", "air-review");
     body.value = text;
     body.hidden = !text;
-    dialog.action(text ? "确认写入" : "建立关联", async () => {
-      const name = existing ? "" : safeTitle(title.value);
-      const path = existing || folder + "/" + name + ".md";
-      if ((path === p.path && s.target !== p.path) || !v.getFileByPath(p.path))
-        throw Error("请核对原文及目标路径。");
-      if (text && !body.value.trim()) throw Error("笔记为空。");
-      const id = hash(p.path + body.value);
-      const append = (old: string) =>
-        text ? appendOnce(old, id, body.value) : old;
-      if (existing) {
-        const f = v.getFileByPath(existing);
-        if (!f) throw Error("目标文件已移动。");
-        if (text) await v.process(f, append);
-      } else {
-        if (v.getAbstractFileByPath(path))
-          throw Error("同名笔记已存在，请核对后从列表中选择。");
-        await this.ensure(folder);
-        await v.create(path, append(header(name, p.path)));
-      }
-      s.target = path;
-      for (const t of turns) t.saved = true;
-      await this.owner.flush();
-      this.panel.draw();
-      new Notice("已关联 " + path);
-    });
+    dialog.action(
+      text ? tr("Confirm and save", "确认写入") : tr("Link note", "建立关联"),
+      async () => {
+        const name = existing ? "" : safeTitle(title.value);
+        const path = existing || folder + "/" + name + ".md";
+        if (
+          (path === p.path && s.target !== p.path) ||
+          !v.getFileByPath(p.path)
+        )
+          throw Error(
+            tr(
+              "Check the source and destination path.",
+              "请核对原文及目标路径。",
+            ),
+          );
+        if (text && !body.value.trim())
+          throw Error(tr("The note is empty.", "笔记为空。"));
+        const id = hash(p.path + body.value);
+        const append = (old: string) =>
+          text ? appendOnce(old, id, body.value) : old;
+        if (existing) {
+          const f = v.getFileByPath(existing);
+          if (!f)
+            throw Error(
+              tr("The destination file has moved.", "目标文件已移动。"),
+            );
+          if (text) await v.process(f, append);
+        } else {
+          if (v.getAbstractFileByPath(path))
+            throw Error(
+              tr(
+                "A note with this name exists. Check it and select it from the list.",
+                "同名笔记已存在，请核对后从列表中选择。",
+              ),
+            );
+          await this.ensure(folder);
+          await v.create(path, append(header(name, p.path)));
+        }
+        s.target = path;
+        for (const t of turns) t.saved = true;
+        await this.owner.flush();
+        this.panel.draw();
+        new Notice(tr("Linked · ", "已关联 ") + path);
+      },
+    );
     dialog.open();
   }
 }
