@@ -1,4 +1,10 @@
-import { tr, profileLabel, type Locale } from "./i18n.ts";
+import { tr, profileLabel, currentSkill, type Locale } from "./i18n.ts";
+import {
+  parseTagResponse,
+  tagContext,
+  tagPrompt,
+  type TagConfig,
+} from "./tags.ts";
 import {
   discussion,
   translation,
@@ -21,7 +27,7 @@ export type Profile = {
   provider?: string;
   models?: string[];
 };
-export type Options = {
+export type Options = TagConfig & {
   locale?: Locale;
   profiles: Profile[];
   defaults: Record<Role, string>;
@@ -63,7 +69,9 @@ export type Host = {
   open: (page?: number) => void;
   persist: () => void;
   ask: (p: Profile, signal: AbortSignal) => Ask;
-  review: (text: string, turns: Turn[]) => void;
+  review: (text: string, turns: Turn[], suggestions?: string[]) => void;
+  vocabulary?: () => string[];
+  reviewTags?: (tags: string[]) => void;
   note: () => void;
   resume: () => void;
   library: () => void;
@@ -409,12 +417,62 @@ export class Panel {
       }
     });
   }
+  async suggestOnImport() {
+    const paper = this.paper;
+    if (
+      !paper ||
+      !this.host.vocabulary ||
+      !this.host.reviewTags ||
+      this.host.settings.suggestTags === false
+    )
+      return;
+    await this.run("note", async (ask) => {
+      const raw = await ask([
+        {
+          role: "system",
+          content: currentSkill().safety + "\n" + tagPrompt(true),
+        },
+        {
+          role: "user",
+          content:
+            paper.doc
+              .slice(0, 3)
+              .map((p) => p.text)
+              .join("\n")
+              .slice(0, 4000) + tagContext(this.host.vocabulary!()),
+        },
+      ]);
+      if (this.paper === paper)
+        this.host.reviewTags!(parseTagResponse(raw).tags);
+    });
+  }
   async finish() {
     const paper = this.paper!,
       turns = this.saved;
     await this.run("note", async (ask) => {
-      const summary = await summarize(paper.doc, turns, ask, (msg) =>
-        this.status(msg),
+      const vocabulary =
+        this.host.settings.suggestTags === false
+          ? undefined
+          : this.host.vocabulary?.();
+      const raw = await summarize(
+        paper.doc,
+        turns,
+        ask,
+        (msg) => this.status(msg),
+        vocabulary,
+      );
+      const result = parseTagResponse(raw);
+      if (!result.body)
+        throw Error(
+          tr(
+            "The model returned an empty summary. Please retry.",
+            "模型没有返回总结，请重试。",
+          ),
+        );
+      if (this.paper !== paper) return;
+      const summary = result.body.replace(
+        /(^|\s)#(?=[\p{L}\p{N}_])/gu,
+        "$1\\#",
       );
       const text = section(
         paper.path,
@@ -423,7 +481,7 @@ export class Panel {
         turns,
         new Date().toLocaleDateString("sv-SE"),
       );
-      this.host.review(text, turns);
+      this.host.review(text, turns, vocabulary ? result.tags : []);
     });
   }
   entry(body: HTMLElement, t: Turn) {
@@ -526,6 +584,8 @@ export class Panel {
     title.title = p.path;
     const meta = el(file, "div", "air-row");
     el(meta, "small", "air-by", p.coverage);
+    if (s.target && h.reviewTags)
+      btn(meta, tr("Tags", "标签"), () => h.reviewTags?.([]), "air-link");
     btn(
       meta,
       s.target ? tr("History ↗", "文献记录 ↗") : tr("Link note", "关联笔记"),
@@ -788,7 +848,12 @@ export class Panel {
           : (this.role === "chat"
               ? tr("Relevant text and last 4 exchanges", "相关段落与最近 4 轮")
               : this.role === "note"
-                ? tr("Full text and saved items", "全文和本次收录")
+                ? h.settings.suggestTags === false
+                  ? tr("Full text and saved items", "全文和本次收录")
+                  : tr(
+                      "Full text, saved items and library tags",
+                      "全文、收录与文献库标签",
+                    )
                 : tr("All readable text", "全部可读文字")) +
             " → " +
             profileLabel(profile.name),

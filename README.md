@@ -37,6 +37,15 @@ Extract the archive into `.obsidian/plugins/` inside your vault. Check that `ai-
 
 </details>
 
+## Organize papers with your own tags
+
+**Manage tags** starts with the `topics`, `领域` and `tags` properties of notes in your configured library. Body hashtags and unrelated vault notes are excluded. An empty library has no preset topics. Add research interests now or let your vocabulary grow as you read.
+
+- **Review suggestions.** Choose **Finish → Preview summary**. The model prioritizes existing names. Matches start checked and can be cleared. New suggestions start unchecked. Check each new tag you want and choose **Confirm and save**. Changing the destination resets the selection.
+- **Tag offline.** Choose **Tags** beside the reading history link. Add a library tag or enter one yourself, then choose **Save tags**. Selected tags are added to the existing `领域` or `topics` property. New English notes use `topics`. Existing tags stay intact.
+- **Manage your vocabulary.** Choose **Edit** to rename a tag, enter another existing name to merge, or override the automatic color. Hide and restore tags in use, or delete an unused interest. Choose **Save tags** to apply your changes. These rules affect the library and future recommendations without rewriting existing files.
+- **Find a paper.** Click a tag to filter the library. Combine it with reading status. Opening a paper marks it **Reading**, **Finish** marks it **Read**, and saving an AI summary marks it **Summarized**. These milestones persist when you revisit the paper.
+
 ## Read and take notes
 
 | Task | How it works |
@@ -58,7 +67,8 @@ Use **Task models** to assign separate models to selections, full translations, 
 
 ## Privacy and costs
 
-- Importing, reading and saving notes work locally. The plugin has no telemetry. Optional AI requests go to the service you configure. Provider accounts, fees and usage limits may apply.
+- Importing, reading and saving notes work locally by default. The plugin has no telemetry. Optional AI requests go to the service you configure. Provider accounts, fees and usage limits may apply.
+- Summaries include up to 100 library tag names for suggestions by default. Choose **Reading & notes → AI tag suggestions → Manual only** to omit the vocabulary. **Suggest tags after import** is off by default. Opting in sends the opening text (up to 4,000 characters) and tag names to your summary model in a separate request.
 - **Get models** contacts the provider. **Test connection** sends a short test prompt. Automatic translation sends the selected passage while the reading sidebar is active.
 - Discussion sends your question, relevant source passages and up to four recent exchanges, including after a provider change. Full translation and summaries can send all extractable text in multiple requests. Summaries also include your saved items and thoughts.
 - API keys use Obsidian secret storage. The plugin stores progress, translations and conversations in `data.json`. Markdown entries contain plain text, including completed exchanges you have not selected for a summary. Both files may sync with your vault.

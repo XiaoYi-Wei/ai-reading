@@ -34,6 +34,7 @@ async function compile(path, headings) {
     discussion: get("讨论"),
     compress: get("提炼"),
     summary: get("整理"),
+    tags: get("标签"),
     sample: get("试读示例"),
   };
   if (
@@ -53,6 +54,7 @@ const en = await compile("skills/reading-library/English.md", {
   讨论: "Discussion",
   提炼: "Compression",
   整理: "Summary",
+  标签: "Tags",
   试读示例: "Sample",
 });
 await writeFile(

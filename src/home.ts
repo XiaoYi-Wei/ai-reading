@@ -2,6 +2,7 @@ import { tr, currentSkill, language, languageLabel } from "./i18n.ts";
 import { setIcon } from "obsidian";
 import { el, btn } from "./panel.ts";
 
+import { tagColor, type TagRule } from "./tags.ts";
 export type LibraryItem = {
   title: string;
   path: string;
@@ -18,9 +19,12 @@ export type LibraryItem = {
     pages?: number;
     updated: number;
     pending: number;
+    stage?: "reading" | "read" | "organized";
   };
 };
 export type LibraryActions = {
+  tags?: () => void;
+  rules?: () => TagRule[];
   toggleLanguage?: () => void;
   read: (item: LibraryItem, resume: boolean) => void;
   note: (path: string) => void;
@@ -34,6 +38,14 @@ export type LibraryActions = {
 };
 const kind = (e: LibraryItem) =>
   e.pdfs.length ? "pdf" : e.online ? "link" : "note";
+const stage = (e: LibraryItem) =>
+  e.recent?.stage ?? (e.recent ? "reading" : "unread");
+const stages = () => ({
+  unread: tr("Unread", "未读"),
+  reading: tr("Reading", "在读"),
+  read: tr("Read", "已读"),
+  organized: tr("Summarized", "已整理"),
+});
 const compare = (a: LibraryItem, b: LibraryItem) =>
   a.title.localeCompare(b.title, language(), { numeric: true });
 export function filterItems(
@@ -42,6 +54,7 @@ export function filterItems(
   scope: string,
   topic: string,
   sort: string,
+  progress = "",
 ) {
   const words = query.toLowerCase().trim().split(/\s+/);
   return items
@@ -52,6 +65,7 @@ export function filterItems(
           (scope === "recent" && e.recent) ||
           (scope === "pending" && e.recent?.pending)) &&
         (!topic || e.topics.includes(topic)) &&
+        (!progress || stage(e) === progress) &&
         words.every((w) => e.search.includes(w)),
     )
     .sort((a, b) => {
@@ -151,6 +165,7 @@ export class Home {
   scope = "";
   topic = "";
   sort = "edited";
+  progress = "";
   search: HTMLInputElement;
   recent: HTMLElement;
   list: HTMLElement;
@@ -173,6 +188,14 @@ export class Home {
     icon(mark, "book-open");
     el(top, "h1", "", tr("Library", "文献库"));
     this.count = el(top, "span", "arh-count");
+    if (actions.tags)
+      action(
+        top,
+        "tags",
+        tr("Manage tags", "管理标签"),
+        actions.tags,
+        "arh-manage",
+      );
     if (actions.toggleLanguage)
       action(
         top,
@@ -205,8 +228,8 @@ export class Home {
     icon(finder, "search");
     const search = (this.search = el(finder, "input"));
     search.placeholder = tr(
-      "Search by title, topic, year or DOI",
-      "搜索标题、领域、年份或 DOI",
+      "Search by title, tag, year or DOI",
+      "搜索标题、标签、年份或 DOI",
     );
     search.type = "search";
     search.setAttribute("aria-label", tr("Search library", "搜索文献"));
@@ -370,6 +393,13 @@ export class Home {
     );
     if (!info.error)
       run(tr("Try a sample", "创建试读示例"), this.actions.sample);
+    if (this.actions.tags)
+      btn(
+        box,
+        tr("Optional · Add research interests", "选填 · 添加研究方向"),
+        this.actions.tags,
+        "arh-text",
+      );
     if (!info.error)
       el(
         box,
@@ -439,6 +469,7 @@ export class Home {
         tr("Reading history ›", "阅读历史 ›"),
         () => {
           this.scope = "recent";
+          this.progress = "";
           this.sort = "read";
           this.topic = "";
           this.search.value = this.query = "";
@@ -482,14 +513,24 @@ export class Home {
     this.bar.replaceChildren();
     options(
       this.bar,
-      tr("Filter by topic", "筛选领域"),
+      tr("Filter by tag", "筛选标签"),
       [
-        ["", tr("All topics", "全部领域")],
+        ["", tr("All tags", "全部标签")],
         ...topics.map((t) => [t, t] as [string, string]),
       ],
       this.topic,
       (v) => {
         this.topic = v;
+        this.results();
+      },
+    );
+    options(
+      this.bar,
+      tr("Reading status", "阅读状态"),
+      [["", tr("All statuses", "全部状态")], ...Object.entries(stages())],
+      this.progress,
+      (value) => {
+        this.progress = value;
         this.results();
       },
     );
@@ -526,6 +567,7 @@ export class Home {
       this.scope,
       this.topic,
       this.sort,
+      this.progress,
     );
     this.tabs.replaceChildren();
     this.list.replaceChildren();
@@ -565,7 +607,12 @@ export class Home {
           box,
           tr("Clear filters", "清除筛选"),
           () => {
-            this.search.value = this.topic = this.scope = this.query = "";
+            this.search.value =
+              this.progress =
+              this.topic =
+              this.scope =
+              this.query =
+                "";
             this.update(this.items);
           },
           "arh-text",
@@ -582,7 +629,7 @@ export class Home {
     const header = el(this.list, "div", "arh-row arh-head");
     for (const t of [
       tr("Title", "文献名称"),
-      tr("Topic", "领域"),
+      tr("Tags", "标签"),
       tr("Year", "年份"),
       tr("Source", "来源"),
       "",
@@ -603,6 +650,7 @@ export class Home {
       );
       const text = el(title, "span", "arh-name");
       el(text, "span", "", item.title);
+      el(text, "small", "arh-progress", stages()[stage(item)]);
       if (item.recent?.pending)
         el(
           text,
@@ -611,8 +659,19 @@ export class Home {
           item.recent.pending + tr(" to review", " 条待整理"),
         );
       const tags = el(row, "div", "arh-tags");
-      for (const t of item.topics)
-        el(tags, "span", t === "Robot" ? "robot" : t === "CV" ? "cv" : "", t);
+      for (const t of item.topics) {
+        const chip = btn(
+          tags,
+          t,
+          () => {
+            this.topic = this.topic === t ? "" : t;
+            this.update(this.items);
+          },
+          "art-pill art-c" + tagColor(t, this.actions.rules?.()),
+        );
+        chip.title = t;
+        chip.setAttribute("aria-pressed", String(this.topic === t));
+      }
       if (!item.topics.length) tags.textContent = "—";
       el(row, "span", "arh-year", item.year || "—");
       el(

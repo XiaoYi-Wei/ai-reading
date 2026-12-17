@@ -36,6 +36,8 @@ import { Panel, btn, el, toolbar, type Options, type Paper } from "./panel.ts";
 import { Models, keyId } from "./settings.ts";
 import { Home, type LibraryItem } from "./home.ts";
 import { ReadingLog, sourceText } from "./autonote.ts";
+import { noteTags, TagIndex, addNoteTags } from "./tags.ts";
+import { tagPicker, manageTags } from "./tag-ui.ts";
 import {
   allowed,
   ensureFolders,
@@ -119,7 +121,6 @@ function entry(app: App, note: TFile): Entry {
   const search = [
     note.basename,
     fm.Year ?? fm.year,
-    fm.领域 ?? fm.topics,
     fm.DOI ?? fm.doi,
     fm.arXiv,
     ...pdfs.map((f) => f.basename),
@@ -147,6 +148,21 @@ function catalog(app: App, settings: Options) {
     )
     .map((f) => entry(app, f))
     .sort((a, b) => a.note.basename.localeCompare(b.note.basename, language()));
+}
+
+function tagsOf(app: App, note: TFile | null) {
+  return note
+    ? noteTags(app.metadataCache.getFileCache(note)?.frontmatter || {})
+    : [];
+}
+
+function tagLibrary(
+  app: App,
+  settings: Options,
+  items = catalog(app, settings),
+) {
+  const rows = items.map((item) => tagsOf(app, item.note));
+  return { rows, index: new TagIndex(rows, settings.tagRules) };
 }
 
 class Dialog extends Modal {
@@ -197,6 +213,8 @@ class LibraryView extends ItemView {
     const w = this.app.workspace;
     this.home = new Home(this.contentEl, {
       toggleLanguage: () => this.owner.toggleLanguage(),
+      tags: () => this.owner.manageTags(),
+      rules: () => this.owner.data.settings.tagRules || [],
       settings: () => this.owner.configure(),
       directories: () => this.owner.configure(2),
       prepare: async () => {
@@ -229,6 +247,7 @@ class LibraryView extends ItemView {
     home.search.value = home.query = old.query;
     home.scope = old.scope;
     home.topic = old.topic;
+    home.progress = old.progress;
     home.sort = old.sort;
     this.refresh();
   }
@@ -330,12 +349,11 @@ class LibraryView extends ItemView {
     const { settings, records } = this.owner.data,
       app = this.app;
     const all = catalog(app, settings);
+    const { index } = tagLibrary(app, settings, all);
     const entries: LibraryItem[] = all.map((item) => {
       const f = item.note,
         fm = app.metadataCache.getFileCache(f)?.frontmatter || {};
-      const topics = [fm.领域 ?? fm.topics]
-        .flat()
-        .filter((t) => typeof t === "string" && t.trim());
+      const topics = index.resolve(noteTags(fm));
       return {
         title: f.basename,
         path: f.path,
@@ -344,7 +362,7 @@ class LibraryView extends ItemView {
         online: item.online,
         year: String(fm.Year ?? fm.year ?? "").match(/\d{4}/)?.[0] || "",
         topics,
-        search: item.search,
+        search: item.search + " " + topics.join(" ").toLowerCase(),
         edited: f.stat.mtime,
       };
     });
@@ -385,6 +403,8 @@ class LibraryView extends ItemView {
           page: r.page,
           pages: r.pages,
           pending: r.turns.filter((t) => t.keep && !t.saved).length,
+          stage:
+            r.stage ?? (r.turns.some((t) => t.saved) ? "organized" : "reading"),
         };
     }
     for (const f of scopedFiles(app, settings.pdfs))
@@ -851,6 +871,18 @@ export default class Reader extends Plugin {
     for (const form of forms) form.render();
     attempt(() => this.flush());
   }
+  manageTags() {
+    const settings = this.data.settings;
+    const { rows } = tagLibrary(this.app, settings);
+    const dialog = new Dialog(this.app, tr("Manage tags", "管理标签"));
+    const rules = manageTags(dialog.contentEl, rows, settings.tagRules || []);
+    dialog.action(tr("Save tags", "保存标签"), async () => {
+      settings.tagRules = rules();
+      this.refresh();
+      await this.flush();
+    });
+    dialog.open();
+  }
   refresh() {
     this.persist();
     for (const leaf of this.app.workspace.getLeavesOfType(HOME))
@@ -1007,6 +1039,11 @@ class ReadingView extends ItemView {
         else if (this.panel.paper) void this.beginLog(this.panel.paper);
       },
       finishReading: () => {
+        const s = this.panel.paper?.session;
+        if (s && s.stage !== "organized") {
+          s.stage = "read";
+          o.persist();
+        }
         if (this.log) void this.checkpoint();
         else if (this.panel.paper) void this.beginLog(this.panel.paper);
       },
@@ -1046,7 +1083,23 @@ class ReadingView extends ItemView {
             f,
           );
       },
-      review: (text, turns) => this.review(text, turns),
+      vocabulary: () => {
+        const paper = this.panel.paper!;
+        const { index } = tagLibrary(this.app, o.data.settings);
+        const current = tagsOf(
+          this.app,
+          this.app.vault.getFileByPath(paper.session.target || ""),
+        );
+        return index.vocabulary(
+          current,
+          paper.doc
+            .slice(0, 4)
+            .map((p) => p.text)
+            .join(" "),
+        );
+      },
+      reviewTags: (tags) => this.review("", [], tags, true),
+      review: (text, turns, tags) => this.review(text, turns, tags),
     });
   }
   async onClose() {
@@ -1217,6 +1270,27 @@ class ReadingView extends ItemView {
           "」。缺少的目录会自动创建，无需配置模型。",
         ),
     );
+    let suggest = false;
+    const settings = this.owner.data.settings;
+    if (
+      settings.suggestTags !== false &&
+      settings.enabled !== false &&
+      this.panel.profile("note")?.model
+    ) {
+      new Setting(dialog.contentEl)
+        .setName(tr("Suggest tags after import", "导入后推荐标签"))
+        .setDesc(
+          tr(
+            "Sends up to 4,000 opening characters and library tag names to the summary model. Review before saving.",
+            "将开头最多 4000 字符和文献库标签名发送给整理模型，确认后才保存。",
+          ),
+        )
+        .addToggle((t) =>
+          t.setValue(false).onChange((value) => {
+            suggest = value;
+          }),
+        );
+    }
     dialog.action(tr("Import and read", "导入并阅读"), async () => {
       const path = folder + "/" + safeTitle(name) + ".pdf";
       if (vault.getAbstractFileByPath(path))
@@ -1229,6 +1303,12 @@ class ReadingView extends ItemView {
       await prepareLibrary(vault, { folder: notes, pdfs: folder });
       const f = await vault.createBinary(path, bytes);
       await this.read(f, true);
+      if (
+        suggest &&
+        this.panel.paper?.path === path &&
+        this.panel.paper.session.target
+      )
+        void this.panel.suggestOnImport();
     });
     dialog.open();
   }
@@ -1334,6 +1414,9 @@ class ReadingView extends ItemView {
         }
       }
       if (target) session.target = target;
+      session.stage ??= session.turns.some((t) => t.saved)
+        ? "organized"
+        : "reading";
       session.path = file.path;
       if (pdf) session.pages = pages.length;
       session.updated = Date.now();
@@ -1367,26 +1450,35 @@ class ReadingView extends ItemView {
       this.loading = false;
     }
   }
-  review(text: string, turns: Turn[]) {
+  review(
+    text: string,
+    turns: Turn[],
+    suggestions: string[] = [],
+    tagsOnly = false,
+  ) {
     const p = this.panel.paper!,
       s = p.session,
       v = this.app.vault,
       folder = folderPath(this.owner.data.settings.folder);
     const dialog = new Dialog(
         this.app,
-        text
-          ? tr("Review before saving", "整理文献 · 确认写入")
-          : tr("Link a reading note", "关联文献记录"),
+        tagsOnly
+          ? tr("Review tags", "确认文献标签")
+          : text
+            ? tr("Review before saving", "整理文献 · 确认写入")
+            : tr("Link a reading note", "关联文献记录"),
       ),
       box = dialog.contentEl;
     el(box, "p", "air-muted", p.path + " · " + p.coverage);
     let existing = s.target && v.getFileByPath(s.target) ? s.target : "";
-    const list = this.catalog()
+    const catalogItems = this.catalog();
+    const settings = this.owner.data.settings;
+    const { index } = tagLibrary(this.app, settings, catalogItems);
+    const list = catalogItems
       .map((item) => item.note)
       .filter((f) => f.path !== p.path || f.path === existing);
     const linked = existing && v.getFileByPath(existing);
-    if (linked && linked.path !== p.path && !list.includes(linked))
-      list.unshift(linked);
+    if (linked && !list.includes(linked)) list.unshift(linked);
     const select = el(box, "select", "air-wide");
     el(
       select,
@@ -1400,20 +1492,37 @@ class ReadingView extends ItemView {
     title.value = p.title;
     title.hidden = !!existing;
     const info = el(box, "p", "air-muted");
+    const picker = el(box, "div");
+    let selectedTags = (): string[] => [];
+    if (tagsOnly) {
+      select.disabled = true;
+      info.hidden = true;
+    }
     const sync = () => {
       existing = select.value;
       title.hidden = !!existing;
-      info.textContent = existing
-        ? tr(
-            "This will append to the note and keep existing text. Check that the sources match.",
-            "只在末尾追加，保留已有内容。请确认原文一致。",
-          )
-        : tr("Save in ", "写入 ") +
-          folder +
-          tr(
-            ". Check for an existing note for this paper first.",
-            "，请先核对是否已有同篇笔记。",
-          );
+      info.textContent =
+        existing && !text
+          ? tr("Check that the sources match.", "请确认原文一致。")
+          : existing
+            ? tr(
+                "The summary is appended. Checked tags are added to the note’s topic property.",
+                "总结追加在笔记末尾，勾选的标签加入笔记的领域属性。",
+              )
+            : tr("Save in ", "写入 ") +
+              folder +
+              tr(
+                ". Check for an existing note for this paper first.",
+                "，请先核对是否已有同篇笔记。",
+              );
+      if (text || tagsOnly)
+        selectedTags = tagPicker(
+          picker,
+          index,
+          settings.tagRules || [],
+          tagsOf(this.app, v.getFileByPath(existing)),
+          suggestions,
+        );
     };
     select.onchange = sync;
     sync();
@@ -1421,10 +1530,16 @@ class ReadingView extends ItemView {
     body.value = text;
     body.hidden = !text;
     dialog.action(
-      text ? tr("Confirm and save", "确认写入") : tr("Link note", "建立关联"),
+      tagsOnly
+        ? tr("Save tags", "保存标签")
+        : text
+          ? tr("Confirm and save", "确认写入")
+          : tr("Link note", "建立关联"),
       async () => {
         const name = existing ? "" : safeTitle(title.value);
         const path = existing || folder + "/" + name + ".md";
+        const tags = selectedTags();
+        if (tagsOnly && (!existing || !tags.length)) return;
         if (
           (path === p.path && s.target !== p.path) ||
           !v.getFileByPath(p.path)
@@ -1446,6 +1561,19 @@ class ReadingView extends ItemView {
             throw Error(
               tr("The destination file has moved.", "目标文件已移动。"),
             );
+          if (!valid(f) || f.extension !== "md")
+            throw Error(
+              tr(
+                "Choose a valid Markdown note.",
+                "请选择有效的 Markdown 笔记。",
+              ),
+            );
+          if (tags.length)
+            await this.app.fileManager.processFrontMatter(
+              f,
+              (fm: Record<string, unknown>) =>
+                addNoteTags(fm, tags, index, tr("topics", "领域")),
+            );
           if (text) await v.process(f, append);
         } else {
           if (v.getAbstractFileByPath(path))
@@ -1456,13 +1584,18 @@ class ReadingView extends ItemView {
               ),
             );
           await this.ensure(folder);
-          await v.create(path, append(header(name, p.path)));
+          await v.create(path, append(header(name, p.path, tags)));
         }
         s.target = path;
+        if (text) s.stage = "organized";
         for (const t of turns) t.saved = true;
         await this.owner.flush();
-        this.panel.draw();
-        new Notice(tr("Linked · ", "已关联 ") + path);
+        this.owner.refresh();
+        new Notice(
+          (tagsOnly
+            ? tr("Tags saved · ", "标签已保存 · ")
+            : tr("Linked · ", "已关联 ")) + path,
+        );
       },
     );
     dialog.open();

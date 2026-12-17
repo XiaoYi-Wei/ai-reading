@@ -1,5 +1,6 @@
 import { tr, currentSkill } from "./i18n.ts";
 import type { Message } from "./client.ts";
+import { tagPrompt, tagContext } from "./tags.ts";
 
 export type Part = { text: string; page?: number };
 export type Turn = {
@@ -13,6 +14,7 @@ export type Turn = {
   saved?: boolean;
 };
 export type Session = {
+  stage?: "reading" | "read" | "organized";
   turns: Turn[];
   translations: string[];
   translationKey?: string;
@@ -149,6 +151,7 @@ export async function summarize(
   turns: Turn[],
   ask: Ask,
   status: (s: string) => void,
+  vocabulary?: string[],
 ) {
   let evidence = doc
     .map((p, i) => "[" + label(p, i) + "]\n" + p.text)
@@ -194,12 +197,13 @@ export async function summarize(
   );
   status(tr("Create reading notes", "整理文献笔记"));
   return ask([
-    system(currentSkill().summary),
+    system(currentSkill().summary + (vocabulary ? "\n" + tagPrompt() : "")),
     user(
       tr("Source text or section summaries\n", "原文或逐段提要：\n") +
         evidence +
         tr("\n\nReading discussion\n", "\n\n阅读讨论：\n") +
-        (discussion || tr("None", "无")),
+        (discussion || tr("None", "无")) +
+        (vocabulary ? tagContext(vocabulary) : ""),
     ),
   ]);
 }
@@ -232,9 +236,11 @@ export function folderPath(folder: string) {
     );
   return s;
 }
-export function header(title: string, path: string) {
+export function header(title: string, path: string, tags: string[] = []) {
   return (
-    tr("---\ntype: paper\ntopics: []\n", "---\n类型: 论文\n领域: []\n") +
+    tr("---\ntype: paper\ntopics: ", "---\n类型: 论文\n领域: ") +
+    JSON.stringify(tags) +
+    "\n" +
     (path.toLowerCase().endsWith(".pdf") ? "PDF" : tr("Source", "原文")) +
     ": " +
     JSON.stringify("[[" + path + "]]") +

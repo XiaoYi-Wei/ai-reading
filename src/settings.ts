@@ -552,6 +552,24 @@ export class Models {
       s.autoTranslate = mode.value === "auto";
       this.owner.refresh();
     };
+    const suggest = el(
+      line(
+        root,
+        tr("AI tag suggestions", "AI 标签推荐"),
+        tr(
+          "Include up to 100 library tag names in summary requests. Import suggestions require a separate opt-in.",
+          "整理时附上最多 100 个文献库标签名。导入时需单独开启推荐。",
+        ),
+      ),
+      "select",
+    );
+    option(suggest, tr("Suggest on summary", "整理时推荐"), "on");
+    option(suggest, tr("Manual only", "仅手动添加"), "off");
+    suggest.value = s.suggestTags === false ? "off" : "on";
+    suggest.onchange = () => {
+      s.suggestTags = suggest.value === "on";
+      this.owner.refresh();
+    };
     const lang = input(
       line(
         root,
@@ -614,6 +632,7 @@ export class Models {
       currentSkill().translation.replace("{{language}}", s.lang),
       currentSkill().discussion,
       currentSkill().summary,
+      currentSkill().tags,
     ])
       el(info, "small", "", task);
   }
@@ -631,6 +650,13 @@ export class Models {
         tr(
           "When AI and automatic translation are enabled, selected text goes directly to the translation model. Full translation and summaries send all readable text. Discussion sends relevant passages and up to four prior exchanges, even after switching providers.",
           "启用模型且开启自动划译时，选段会直接发给翻译模型。全文翻译和整理发送全部可读文字。讨论发送相关原文及最多四轮历史，切换服务商后也会携带。",
+        ),
+      ],
+      [
+        tr("Tag suggestions", "标签推荐"),
+        tr(
+          "Suggestions use up to 100 tag names from your reading library. Optional import suggestions also send up to 4,000 opening characters. Turn suggestions off under Reading & notes.",
+          "推荐使用当前文献库最多 100 个标签名。勾选导入推荐还会发送开头最多 4000 字符。可在「阅读与归档」关闭标签推荐。",
         ),
       ],
       [
