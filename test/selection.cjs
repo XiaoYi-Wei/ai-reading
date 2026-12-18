@@ -22,5 +22,34 @@ module.exports=async function(req){
   config.enabled=false;pick('offline');await wait(300);
   assert.equal(calls,2);assert.equal(configured,0);
   config.enabled=true;config.autoTranslate=false;pick('manual');await wait(300);assert.equal(calls,2);
-  p.dispose();return 'Selection OK: rapid selection, stale stream, duplicate, offline, manual';
+  config.autoTranslate=true;
+  const states=()=>Array.from(p.root.querySelectorAll('.air-translation'),e=>!!e.querySelector('.air-answer')&&!e.querySelector('[hidden]'));
+  for(const text of ['third','fourth']){pick(text);await wait(350);}
+  assert.deepEqual(states(),[false,true,true]);
+  assert.equal(p.root.querySelectorAll('.air-fold').length,1);
+  pick('second');await wait(300);
+  assert.equal(calls,4);
+  assert.deepEqual(states(),[true,true,true]);
+  p.draw();assert.deepEqual(states(),[true,true,true]);
+  pick('fifth');await wait(350);
+  assert.deepEqual(states(),[false,false,true,true]);
+  turns[0].keep=true;
+  turns.splice(1,0,{kind:'chat',question:'question',answer:'answer'},{kind:'clip',quote:{text:'excerpt'},answer:'',question:''});
+  const before=JSON.stringify(turns);
+  p.root.querySelector('.air-clear-history').click();
+  assert.equal(JSON.stringify(turns),before);
+  assert.deepEqual(states(),[true,true]);
+  assert.equal(p.root.querySelector('.air-question').textContent,'question');
+  assert.equal(p.root.querySelectorAll('.air-fold').length,0);
+  p.bind(p.paper);assert.deepEqual(states(),[true,true]);
+  p.role='note';p.draw();
+  assert.deepEqual(states(),[]);
+  assert.equal(p.root.querySelector('.air-answer').textContent,'second');
+  p.role='chat';p.draw();
+  pick('sixth');await wait(350);
+  assert.deepEqual(states(),[false,true,true]);
+  p.root.querySelector('.air-restore-history').click();
+  assert.deepEqual(states(),[false,false,false,true,true]);
+  assert.equal(calls,6);
+  p.dispose();return 'Selection OK: rapid selection, stale stream, duplicate, offline, manual, folded history, saved items';
 }

@@ -28,6 +28,43 @@ try {
   await page.locator("aside select").selectOption("本地模型");
   await click("发送 ↑");
   await page.getByText("回答  ·  本地模型").waitFor();
+  const folds = page.locator(".air-fold");
+  const cards = page.locator(".air-translation");
+  const states = () =>
+    cards.evaluateAll((entries) =>
+      entries.map(
+        (entry) => !!entry.querySelector(".air-answer")?.offsetHeight,
+      ),
+    );
+  for (const [i, selector] of ["#a", "#c"].entries()) {
+    await page.locator(selector).evaluate((node) => {
+      const selection = window.getSelection();
+      selection.selectAllChildren(node);
+      node.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      selection.removeAllRanges();
+    });
+    await cards.nth(i + 1).waitFor();
+  }
+  assert.deepEqual(await states(), [false, true, true]);
+  assert.equal(await folds.count(), 1);
+  assert.equal(await page.locator(".air-question:visible").count(), 2);
+  assert.match(await folds.first().innerText(), /第 1 页 · Varying/);
+  await folds.first().click();
+  assert.equal(
+    await page.locator(".air-translation .air-answer:visible").count(),
+    3,
+  );
+  await folds.first().press("Enter");
+  assert.equal(
+    await page.locator(".air-translation .air-answer:visible").count(),
+    2,
+  );
+  await click("清除早期译文");
+  assert.deepEqual(await states(), [true, true]);
+  assert.equal(await page.locator(".air-question:visible").count(), 2);
+  assert.equal(await folds.count(), 0);
+  await click("恢复早期译文");
+  assert.deepEqual(await states(), [false, true, true]);
   await click("翻译");
   await click("翻译全文");
   await page.getByText("1 / 3 段已翻译", { exact: false }).waitFor();

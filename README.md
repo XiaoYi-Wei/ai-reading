@@ -53,7 +53,7 @@ Extract the archive into `.obsidian/plugins/` inside your vault. Check that `ai-
 | Import a PDF | Drag a PDF into **Library** or choose **Import paper**. Confirm before copying. Matching files are checked by size and content. |
 | Find a paper | Search by title, topic, year or DOI. Filter by source, reading history or items to review. Link existing PDFs with a `PDF` property containing an Obsidian link or list of links. |
 | Keep a record | The plugin saves progress, excerpts, completed selection translations, discussions and personal thoughts. A Markdown source in the notes folder can receive entries directly. Other sources use a linked or separate note. |
-| Translate | Select text for automatic translation when AI is enabled. For longer papers, choose **Translate → Translate all**. You can stop and resume between sections. |
+| Translate | Select text for automatic translation when AI is enabled. **Discuss** keeps the two latest translations open. Click an earlier preview to expand it. **Clear older** hides earlier translations for this paper until you restore them. Reading notes and saved items are preserved. For longer papers, choose **Translate → Translate all**. You can stop and resume between sections. |
 | Discuss | Choose **Ask** on a passage or type a question in **Discuss**. Use Enter to send and Shift+Enter for a new line. |
 | Review a summary | Choose **Save** under answers worth including, then **Finish → Preview summary**. Check the draft and source references before choosing **Confirm and save**. |
 
@@ -74,6 +74,8 @@ Use **Task models** to assign separate models to selections, full translations, 
 - API keys use Obsidian secret storage. The plugin stores progress, translations and conversations in `data.json`. Markdown entries contain plain text, including completed exchanges you have not selected for a summary. Both files may sync with your vault.
 
 ## Troubleshooting
+
+**Selecting text does nothing after a restart.** Keep the AI Reading sidebar visible. It reconnects to the last paper when the active file and its contents still match. For a different or changed paper, choose **Current file**. In automatic mode, the translation appears under **Discuss**. The floating menu shows **Ask** and **Clip**.
 
 **The PDF opens but AI cannot read it.** Scanned pages need OCR before import. The plugin extracts text only. Check columns, formulas and page references against the original.
 

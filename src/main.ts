@@ -519,6 +519,31 @@ async function extract(bytes: ArrayBuffer) {
   }
 }
 
+function readingPaper(
+  file: TFile,
+  session: RecordData,
+  pages: string[],
+): Paper {
+  const pdf = file.extension.toLowerCase() === "pdf";
+  const doc = parts(pages, pdf);
+  const readable = pages.filter((p) => p.trim()).length;
+  return {
+    path: file.path,
+    title: file.basename,
+    session,
+    doc,
+    get coverage() {
+      return pdf
+        ? tr("Readable · ", "可读 ") +
+            readable +
+            " / " +
+            pages.length +
+            tr(" pages", " 页")
+        : "Markdown · " + doc.length + tr(" sections", " 段");
+    },
+  };
+}
+
 export default class Reader extends Plugin {
   get skill() {
     return currentSkill();
@@ -531,6 +556,7 @@ export default class Reader extends Plugin {
   bubble?: HTMLElement;
   writing = Promise.resolve();
   lastFile?: TFile;
+  private selectionId = 0;
   async onload() {
     const loaded = (await this.loadData()) as Partial<Store> | null;
     this.firstUse = !loaded;
@@ -551,6 +577,12 @@ export default class Reader extends Plugin {
       () => this.browse(),
     );
     this.registerCommands();
+    this.app.workspace.onLayoutReady(() => this.view()?.scheduleRestore());
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () =>
+        this.view()?.scheduleRestore(),
+      ),
+    );
     this.registerEvent(
       this.app.workspace.on("file-open", (f) => {
         const reader = this.view();
@@ -568,12 +600,14 @@ export default class Reader extends Plugin {
         )
           void reader.beginLog(bound);
         if (valid(f)) this.lastFile = f;
+        if (f && !bound) reader?.scheduleRestore();
         this.bubble?.remove();
       }),
     );
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
         const view = this.view();
+        view?.scheduleRestore();
         if (view?.log && !view.loading && !this.sourceView(view.log.paper.path))
           void view.endLog();
       }),
@@ -606,84 +640,104 @@ export default class Reader extends Plugin {
     );
     const doc = activeDocument;
     this.registerDomEvent(doc, "mousedown", (e) => {
+      this.selectionId++;
       this.view()?.panel?.cancelPending();
       if (!this.bubble?.contains(e.target as Node)) this.bubble?.remove();
     });
     this.registerDomEvent(doc, "keydown", (e) => {
       if (e.key === "Escape") {
+        this.selectionId++;
         this.bubble?.remove();
         this.view()?.panel?.cancelPending();
       }
     });
-    this.registerDomEvent(doc, "mouseup", (e) => {
-      const v = this.view(),
-        panel = v?.panel,
-        p = panel?.paper;
-      if (
-        !v ||
-        !panel ||
-        !p ||
-        !panel.acceptsSelection ||
-        e.button !== 0 ||
-        !v.contentEl.isShown()
-      )
-        return;
-      const view = this.sourceView(p.path, e.target as Node);
-      if (!view) return;
-      const selection = doc.getSelection();
-      if (
-        !selection?.rangeCount ||
-        !selection.anchorNode ||
-        !view.containerEl.contains(selection.anchorNode) ||
-        !selection.focusNode ||
-        !view.containerEl.contains(selection.focusNode)
-      )
-        return;
-      const text = selection.toString().trim();
-      if (!text) return;
-      if (text.length > 12000) {
-        new Notice(
-          tr(
-            "Select up to 12,000 characters.",
-            "请选取不超过 12000 字符的段落。",
-          ),
-        );
-        return;
-      }
-      const range = selection.getRangeAt(0);
-      const node = range.startContainer;
-      const parent =
-        node.nodeType === Node.ELEMENT_NODE
-          ? (node as Element)
-          : node.parentElement;
-      const page =
-        Number(
-          parent
-            ?.closest("[data-page-number]")
-            ?.getAttribute("data-page-number"),
-        ) || undefined;
-      this.bubble?.remove();
-      const automatic = this.data.settings.autoTranslate !== false;
-      if (automatic)
-        panel.queueTranslation(
-          { text, page },
-          () =>
-            v.contentEl.isShown() &&
-            view.containerEl.isShown() &&
-            view.file?.path === p.path &&
-            doc.getSelection()?.toString().trim() === text,
-        );
-      this.bubble = toolbar(
-        doc.body,
-        range.getBoundingClientRect(),
-        (action) => {
-          if (panel.paper !== p) return;
-          panel.select({ text, page }, action);
-        },
-        panel.profile("selection")?.name,
-        automatic,
+    this.registerDomEvent(
+      doc,
+      "mouseup",
+      (e) => {
+        if (e.button === 0 && e.target) {
+          const target = e.target as Node;
+          attempt(() => this.handleSelection(doc, target));
+        }
+      },
+      true,
+    );
+    this.watchScroll(doc);
+  }
+  async handleSelection(doc: Document, target: Node) {
+    const v = this.view(),
+      panel = v?.panel;
+    if (!v || !panel?.acceptsSelection || !v.contentEl.isShown()) return;
+    const path =
+      panel.paper?.path ?? this.data.records[this.data.last || ""]?.path;
+    if (!path) return;
+    const view = this.sourceView(path, target);
+    if (!view || !view.containerEl.isShown()) return;
+    const selection = doc.getSelection();
+    if (
+      !selection?.rangeCount ||
+      !selection.anchorNode ||
+      !view.containerEl.contains(selection.anchorNode) ||
+      !selection.focusNode ||
+      !view.containerEl.contains(selection.focusNode)
+    )
+      return;
+    const text = selection.toString().trim();
+    if (!text) return;
+    const id = ++this.selectionId;
+    const current = () => {
+      const s = doc.getSelection();
+      return (
+        id === this.selectionId &&
+        this.view() === v &&
+        v.contentEl.isShown() &&
+        view.containerEl.isShown() &&
+        view.file?.path === path &&
+        !!s?.anchorNode &&
+        !!s.focusNode &&
+        view.containerEl.contains(s.anchorNode) &&
+        view.containerEl.contains(s.focusNode) &&
+        s.toString().trim() === text
       );
-    });
+    };
+    if (!panel.paper) await v.restoreLast();
+    const p = panel.paper;
+    if (!p || p.path !== path || !panel.acceptsSelection || !current()) return;
+    if (text.length > 12000) {
+      new Notice(
+        tr(
+          "Select up to 12,000 characters.",
+          "请选取不超过 12000 字符的段落。",
+        ),
+      );
+      return;
+    }
+    const range = doc.getSelection()!.getRangeAt(0);
+    const node = range.startContainer;
+    const parent =
+      node.nodeType === Node.ELEMENT_NODE
+        ? (node as Element)
+        : node.parentElement;
+    const page =
+      Number(
+        parent?.closest("[data-page-number]")?.getAttribute("data-page-number"),
+      ) || undefined;
+    this.bubble?.remove();
+    if (!v.log && !v.loading) attempt(() => v.beginLog(p));
+    const automatic = this.data.settings.autoTranslate !== false;
+    if (automatic) panel.queueTranslation({ text, page }, current);
+    this.bubble = toolbar(
+      doc.body,
+      range.getBoundingClientRect(),
+      (action) => {
+        if (panel.paper !== p) return;
+        panel.select({ text, page }, action);
+      },
+      panel.profile("selection")?.name,
+      automatic,
+    );
+  }
+  private watchScroll(doc: Document) {
     this.registerDomEvent(
       doc,
       "scroll",
@@ -900,6 +954,7 @@ export default class Reader extends Plugin {
     return this.writing;
   }
   onunload() {
+    this.selectionId++;
     this.bubble?.remove();
     void this.view()?.endLog();
     this.view()?.panel.dispose();
@@ -911,6 +966,82 @@ export default class Reader extends Plugin {
 class ReadingView extends ItemView {
   panel!: Panel;
   loading = false;
+  private restoring?: Promise<void>;
+  private restoreTimer?: number;
+  private closed = false;
+  scheduleRestore() {
+    if (this.closed || this.loading || this.panel?.paper) return;
+    window.clearTimeout(this.restoreTimer);
+    // The sidebar may mount before its source tab is visible.
+    this.restoreTimer = window.setTimeout(() => void this.restoreLast(), 160);
+  }
+  // Obsidian restores the source tab and the sidebar separately. Never switch
+  // an already-bound sidebar, open another file or write notes during restore.
+  async restoreLast() {
+    if (this.restoring) return this.restoring;
+    const o = this.owner,
+      d = o.data,
+      id = d.last;
+    const record = id && d.records[id];
+    if (
+      !id ||
+      !record ||
+      !this.panel ||
+      this.panel.paper ||
+      this.closed ||
+      this.loading ||
+      !this.contentEl.isShown()
+    )
+      return;
+    const file = this.app.workspace.getActiveFile();
+    if (!valid(file) || file.path !== record.path) return;
+    const path = file.path,
+      panel = this.panel;
+    const ready = () =>
+      !this.closed &&
+      o.view() === this &&
+      this.panel === panel &&
+      !panel.paper &&
+      !this.loading &&
+      this.contentEl.isShown() &&
+      this.app.workspace.getActiveFile() === file &&
+      file.path === path &&
+      d.last === id &&
+      d.records[id] === record &&
+      !!o.sourceView(path)?.containerEl.isShown();
+    if (!ready()) return;
+    this.restoring = (async () => {
+      const pdf = file.extension.toLowerCase() === "pdf";
+      const data = pdf
+        ? await this.app.vault.readBinary(file)
+        : sourceText(await this.app.vault.read(file));
+      if (!ready()) return;
+      if (hash(data) !== (pdf ? id : record.fingerprint)) {
+        panel.status(
+          tr(
+            "The source changed. Choose Current file to read it again.",
+            "原文已变更，请点击「当前文献」重新读取。",
+          ),
+        );
+        return;
+      }
+      const pages = typeof data === "string" ? [data] : await extract(data);
+      if (ready()) panel.bind(readingPaper(file, record, pages));
+    })()
+      .catch(() => {
+        if (ready())
+          panel.status(
+            tr(
+              "Could not restore the paper. Choose Current file to retry.",
+              "未能恢复阅读，请点击「当前文献」重试。",
+            ),
+          );
+      })
+      .finally(() => {
+        this.restoring = undefined;
+      });
+    return this.restoring;
+  }
   log?: ReadingLog;
   noteTimer?: number;
   async beginLog(p: Paper) {
@@ -1022,6 +1153,7 @@ class ReadingView extends ItemView {
   }
   async onOpen() {
     const o = this.owner;
+    this.closed = false;
     this.panel = new Panel(this.contentEl, {
       settings: o.data.settings,
       configure: () => o.configure(),
@@ -1101,8 +1233,11 @@ class ReadingView extends ItemView {
       reviewTags: (tags) => this.review("", [], tags, true),
       review: (text, turns, tags) => this.review(text, turns, tags),
     });
+    this.scheduleRestore();
   }
   async onClose() {
+    this.closed = true;
+    window.clearTimeout(this.restoreTimer);
     this.panel?.dispose();
     await this.endLog();
     this.owner.bubble?.remove();
@@ -1373,7 +1508,6 @@ class ReadingView extends ItemView {
           ? previous[0]
           : hash("md:" + file.path + ":" + Date.now());
       const pages = typeof data === "string" ? [data] : await extract(data);
-      const doc = parts(pages, pdf);
       await this.endLog();
       const session = (d.records[id] ??= {
         path: file.path,
@@ -1422,22 +1556,7 @@ class ReadingView extends ItemView {
       session.updated = Date.now();
       d.last = id;
       o.persist();
-      const readable = pages.filter((p) => p.trim()).length;
-      const paper: Paper = {
-        path: file.path,
-        title: file.basename,
-        session,
-        doc,
-        get coverage() {
-          return pdf
-            ? tr("Readable · ", "可读 ") +
-                readable +
-                " / " +
-                pages.length +
-                tr(" pages", " 页")
-            : "Markdown · " + doc.length + tr(" sections", " 段");
-        },
-      };
+      const paper = readingPaper(file, session, pages);
       this.panel.bind(paper);
       await this.beginLog(paper);
       const source = o.sourceView(file.path);

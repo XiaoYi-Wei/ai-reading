@@ -116,6 +116,14 @@ const roles = (): Record<Role, string> => ({
   note: tr("Saved", "收录"),
 });
 const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const RECENT_TRANSLATIONS = 2;
+
+function discussionTurns(session: Session) {
+  const start = session.translationsClearedBefore ?? 0;
+  return session.turns.filter(
+    (t, i) => t.kind === "chat" || (t.kind === "translation" && i >= start),
+  );
+}
 
 export class Panel {
   root: HTMLElement;
@@ -127,6 +135,7 @@ export class Panel {
   private selectionTimer?: number;
   private translating = false;
   private translated = new WeakMap<Turn, string>();
+  private expandedHistory = new WeakSet<Turn>();
   message = "";
   stream = "";
   prompt = "";
@@ -196,7 +205,8 @@ export class Panel {
         return;
       }
       const key = JSON.stringify([p.base, p.model, settings.lang]);
-      const hit = paper.session.turns.find(
+      const turns = discussionTurns(paper.session);
+      const hit = turns.find(
         (t) =>
           this.translated.get(t) === key &&
           t.quote?.text === q.text &&
@@ -206,10 +216,9 @@ export class Panel {
         this.role = "chat";
         this.quote = q;
         this.message = "";
+        this.expandedHistory.add(hit);
         this.draw();
-        const index = paper.session.turns
-          .filter((t) => t.kind !== "clip")
-          .indexOf(hit);
+        const index = turns.indexOf(hit);
         const entry =
           this.root.querySelectorAll<HTMLElement>(".air-entry")[index];
         entry?.scrollIntoView({ block: "nearest" });
@@ -223,6 +232,7 @@ export class Panel {
     this.abort?.abort();
     this.abort = undefined;
     this.paper = p;
+    this.expandedHistory = new WeakSet();
     this.role = "chat";
     this.message = "";
     this.quote = undefined;
@@ -363,12 +373,7 @@ export class Panel {
       const language = this.host.settings.lang;
       const messages = isTranslation
         ? translation(quote!.text, this.host.settings.lang)
-        : discussion(
-            paper.doc,
-            s.turns.filter((t) => t.kind !== "clip"),
-            q,
-            quote,
-          );
+        : discussion(paper.doc, discussionTurns(s), q, quote);
       const answer = await ask(messages, this.delta);
       const turn: Turn = {
         quote,
@@ -378,9 +383,10 @@ export class Panel {
         model: p.name,
       };
       s.turns.push(turn);
-      if (isTranslation)
+      if (isTranslation) {
+        this.expandedHistory = new WeakSet();
         this.translated.set(turn, JSON.stringify([p.base, p.model, language]));
-      if (!isTranslation) {
+      } else {
         this.prompt = "";
         s.draft = "";
         this.quote = undefined;
@@ -484,8 +490,48 @@ export class Panel {
       this.host.review(text, turns, vocabulary ? result.tags : []);
     });
   }
-  entry(body: HTMLElement, t: Turn) {
+  entry(body: HTMLElement, t: Turn, foldable: boolean) {
     const entry = el(body, "section", "air-entry");
+    if (this.role !== "chat" || t.kind !== "translation")
+      return this.entryContent(entry, t);
+
+    entry.classList.add("air-translation");
+    if (!foldable) {
+      entry.classList.add("is-open");
+      return this.entryContent(entry, t);
+    }
+    entry.classList.add("air-history");
+    const page = t.quote?.page;
+    const preview =
+      (page ? tr("p. ", "第 ") + page + tr(" · ", " 页 · ") : "") +
+      (t.quote?.text || t.answer).trim().replace(/\s+/g, " ").slice(0, 120);
+    const toggle = btn(
+      entry,
+      "",
+      () => {
+        const open = content.hidden;
+        if (open) this.expandedHistory.add(t);
+        else this.expandedHistory.delete(t);
+        show(open);
+      },
+      "air-fold",
+    );
+    const content = el(entry, "div");
+    const show = (open: boolean) => {
+      entry.classList.toggle("is-open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.title = open
+        ? tr("Collapse translation", "收起译文")
+        : tr("Expand translation", "展开译文");
+      toggle.setAttribute("aria-label", toggle.title + " · " + preview);
+      toggle.replaceChildren();
+      if (!open) el(toggle, "span", "air-fold-preview", preview);
+      content.hidden = !open;
+      if (open && !content.hasChildNodes()) this.entryContent(content, t);
+    };
+    show(this.expandedHistory.has(t));
+  }
+  private entryContent(entry: HTMLElement, t: Turn) {
     if (t.quote) {
       const q = btn(
         entry,
@@ -667,10 +713,40 @@ export class Panel {
         );
       });
     } else {
-      const turns =
-        this.role === "chat"
-          ? s.turns.filter((t) => t.kind !== "clip")
-          : this.saved;
+      const turns = this.role === "chat" ? discussionTurns(s) : this.saved;
+      const translations = turns.filter((t) => t.kind === "translation");
+      const recent = translations.slice(-RECENT_TRANSLATIONS);
+      if (this.role === "chat") {
+        if (translations.length > recent.length) {
+          const clear = btn(
+            tabs,
+            tr("Clear older", "清除早期译文"),
+            () => {
+              s.translationsClearedBefore = s.turns.indexOf(recent[0]);
+              this.expandedHistory = new WeakSet();
+              h.persist();
+              this.draw(true);
+            },
+            "air-clear-history",
+          );
+          clear.title = tr(
+            "Keep the two latest translations in Discuss. Reading notes and saved items are preserved.",
+            "讨论中只保留最近两条译文，阅读笔记和收录不受影响。",
+          );
+        }
+        if (s.translationsClearedBefore) {
+          btn(
+            translations.length > recent.length ? body : tabs,
+            tr("Restore older translations", "恢复早期译文"),
+            () => {
+              delete s.translationsClearedBefore;
+              h.persist();
+              this.draw(true);
+            },
+            "air-link air-restore-history",
+          );
+        }
+      }
       if (!turns.length && !this.busy) {
         const blank = el(body, "div", "air-blank");
         el(
@@ -725,7 +801,7 @@ export class Panel {
             });
           }
       }
-      for (const t of turns) this.entry(body, t);
+      for (const t of turns) this.entry(body, t, !recent.includes(t));
     }
     if (this.busy) el(body, "div", "air-stream air-answer", this.stream);
     el(root, "div", "air-status", this.message);

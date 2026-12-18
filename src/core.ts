@@ -16,6 +16,8 @@ export type Turn = {
 export type Session = {
   stage?: "reading" | "read" | "organized";
   turns: Turn[];
+  /** Index in the append-only turn log. Earlier translations stay in reading notes. */
+  translationsClearedBefore?: number;
   translations: string[];
   translationKey?: string;
   target?: string;
